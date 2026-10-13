@@ -80,9 +80,9 @@ await setTask(abertas[2].id, 'bm_facebook', { status: 'feito', actor: 'Guilherme
 await setTask(abertas[3].id, 'openai', { status: 'feito', actor: 'Guilherme' });
 await setTask(abertas[3].id, 'bm_facebook', { status: 'feito', actor: 'Guilherme' });
 await setTask(abertas[3].id, 'ctn', { status: 'bloqueado', note: 'Esperando documento do franqueado.', actor: 'Guilherme' });
-await moveStage(abertas[4].id, 'concluido', { actor: 'Guilherme' });
+await moveStage(abertas[4].id, 'concluido', { actor: 'Guilherme', forcar: true });
 // Concluída em 4 dias: dentro do prazo de 5 dias do bônus.
-await moveStage(abertas[5].id, 'concluido', { actor: 'Guilherme' });
+await moveStage(abertas[5].id, 'concluido', { actor: 'Guilherme', forcar: true });
 
 console.log(`Onboarding: ${franquias.length + 1} franquias na esteira.`);
 console.log(`Seed concluído: ${contacts.length} contatos, ${messages.length} mensagens e ${decisoes.length} decisões do agente.`);

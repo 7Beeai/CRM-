@@ -1,28 +1,45 @@
 # Esteira de onboarding
 
-Cada franquia é um card que anda pela esteira. As colunas do meio são as quatro
-tarefas da implantação, então a coluna onde o card está já diz o que falta:
+Cada franquia é um card que anda pela esteira. As colunas do meio são tarefas da
+implantação, então a coluna onde o card está já diz o que falta:
 
-1. **Nova franquia** — entrada, onde a franquia aparece antes de alguém começar
+1. **Nova franquia**: a entrada, onde a franquia aparece antes de alguém começar
 2. **Cadastro na OpenAI**
 3. **Criação de BM no Facebook**
-4. **CTN**
-5. **Teste do agente de vendas**
-6. **Concluído**
+4. **Teste do agente de vendas**
+5. **Concluído**
 
-Para mudar as etapas, edite a lista `STAGES` em `server/onboarding.js`. As
-tarefas saem dessa mesma lista, então acrescentar uma etapa acrescenta a tarefa
-correspondente nas franquias novas.
+O **CTN** (acesso da 7Bee no sistema do Cartão de TODOS) é uma tarefa sem
+coluna, porque muitas vezes a franquia faz sozinha, pelo formulário de
+onboarding, em qualquer momento. Cada card mostra um selo com a situação do CTN:
+
+- **CTN pendente**: ainda não foi feito;
+- **CTN feito**: já foi feito;
+- **Falta só o CTN**: todo o resto está pronto e só ele segura a conclusão;
+- **CTN travado**: depende de alguém de fora.
+
+**A franquia só vai para Concluído com o CTN feito.** Marque a tarefa no detalhe
+do card, ou deixe a conferência do formulário marcar (ver abaixo).
+
+As colunas são a lista `STAGES` em `server/onboarding.js`. As tarefas ficam em
+`TASK_TEMPLATE`, no mesmo arquivo; ali, `coluna: false` indica tarefa sem coluna.
+Até 13/10/2026 o CTN era uma coluna. Cards que ainda estavam nela vão sozinhos
+para Teste do agente de vendas quando o servidor sobe.
 
 ## Como o card anda
 
 Arrastar o card e marcar as tarefas são duas formas de fazer a mesma coisa, e as
 duas se mantêm em acordo:
 
-- Arrastar para uma coluna marca como feitas as tarefas que ficaram para trás e
-  devolve para pendente as que ficaram para frente.
-- Marcar uma tarefa no detalhe move o card para a primeira tarefa que ainda
-  falta. Quando todas terminam, a franquia vai para Concluído.
+- Arrastar para frente marca como feitas as colunas que ficaram para trás. Se a
+  coluna de destino já estiver feita, o card segue direto para a próxima que
+  falta.
+- Arrastar para trás devolve para pendente só as colunas que o card atravessa.
+  O CTN não muda quando o card é movido.
+- Marcar uma tarefa no detalhe move o card para a primeira coluna que ainda
+  falta. Quando todas terminam e o CTN está feito, a franquia vai para
+  Concluído. Se só falta o CTN, o card fica em Teste do agente de vendas com o
+  selo **Falta só o CTN**.
 
 Uma tarefa pode ser travada quando depende de terceiros, como um documento que o
 franqueado não mandou. O card mostra o aviso e a franquia aparece no indicador de
@@ -133,9 +150,8 @@ pendente. Quando a franquia já confirmou:
 - a tarefa CTN fica feita, com a anotação "Feito pela franquia: confirmado no
   formulário de onboarding em DD/MM/AAAA";
 - o histórico registra a ação em nome de "formulário de onboarding";
-- o card **continua na coluna em que está** e ganha o selo **CTN já feito**;
-- quando o card avança e chega a vez do CTN, ele passa direto para a próxima
-  etapa que falta. O histórico registra "pulou CTN, já feito".
+- o card **continua na coluna em que está** e o selo passa para **CTN feito**;
+- se o CTN era a única coisa que faltava, a franquia vai para Concluído.
 
 Para conferir na hora, use o botão **Conferir formulário** na aba Onboarding. A
 conferência leva uns 20 segundos.
@@ -145,9 +161,6 @@ acento, sem o prefixo "CDT" e sem a sigla do estado. Assim, "Barra de São
 Francisco ES" casa com "CDT BARRA DE SÃO FRANCISCO", e "Guriri ES" casa com
 "CDT GURIRIES". Do formulário, o CRM lê só o item do CTN. Documentos e dados dos
 sócios não são guardados.
-
-Mover um card para trás reabre só as etapas que ele atravessa. Uma etapa já
-feita à frente da coluna de origem continua feita.
 
 | Variável | Para quê | Padrão |
 | --- | --- | --- |

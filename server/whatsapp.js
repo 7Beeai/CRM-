@@ -313,7 +313,8 @@ export async function importarGrupos(grupos, itens, convitePara, actor) {
         group_invite_link: convite,
         created_at: (grupo.criado_em ?? new Date().toISOString()).slice(0, 19).replace('T', ' ')
       });
-      if (etapa !== 'nova') await moveStage(franquia.id, etapa, { actor });
+      // Importar já em Concluído é registro de algo que terminou antes do CRM: passa sem exigir o CTN.
+      if (etapa !== 'nova') await moveStage(franquia.id, etapa, { actor, forcar: etapa === 'concluido' });
       // Quem já chega concluído terminou antes do CRM: não entra na conta do bônus.
       if (etapa === 'concluido') await marcarAnteriorAoCrm(franquia.id, { actor });
       resultado.criadas.push(franquia.franchise_name);

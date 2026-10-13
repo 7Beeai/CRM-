@@ -7,9 +7,13 @@ const CS_PADRAO = process.env.CRM_CS_PADRAO ?? 'Guilherme';
 /**
  * Esteira de onboarding de franquias.
  *
- * Cada etapa da esteira é uma tarefa do onboarding, então a coluna onde o card
- * está já diz o que falta fazer. A etapa "Nova franquia" é a entrada, onde caem
- * as franquias detectadas no WhatsApp ou cadastradas na mão.
+ * As colunas do meio são tarefas do onboarding, então a coluna onde o card está
+ * já diz o que falta fazer. A etapa "Nova franquia" é a entrada, onde caem as
+ * franquias detectadas no WhatsApp ou cadastradas na mão.
+ *
+ * O CTN é uma tarefa sem coluna: muitas vezes a franquia faz sozinha pelo
+ * formulário de onboarding, em qualquer momento. Ele aparece como selo no card
+ * e é exigido para a franquia ir para Concluído.
  */
 
 // O tom de cada etapa vira um token no front: mel pede ação humana,
@@ -18,17 +22,21 @@ export const STAGES = [
   { key: 'nova',         label: 'Nova franquia',             tone: 'honey' },
   { key: 'openai',       label: 'Cadastro na OpenAI',        tone: 'neutral' },
   { key: 'bm_facebook',  label: 'Criação de BM no Facebook', tone: 'neutral' },
-  { key: 'ctn',          label: 'CTN',                       tone: 'neutral' },
   { key: 'teste_agente', label: 'Teste do agente de vendas', tone: 'neutral' },
   { key: 'concluido',    label: 'Concluído',                 tone: 'success' }
 ];
 
-// As tarefas são as etapas do meio: as que alguém precisa executar.
-export const TASK_TEMPLATE = STAGES.slice(1, -1).map((s, i) => ({
-  task_key: s.key, title: s.label, position: i
-}));
+// Tarefas de cada franquia: as colunas do meio mais o CTN, que não tem coluna.
+// A posição segue a ordem antiga (o CTN era a 3ª), então os cards existentes não mudam.
+export const TASK_TEMPLATE = [
+  { task_key: 'openai',       title: 'Cadastro na OpenAI',        position: 0, coluna: true },
+  { task_key: 'bm_facebook',  title: 'Criação de BM no Facebook', position: 1, coluna: true },
+  { task_key: 'ctn',          title: 'CTN',                       position: 2, coluna: false },
+  { task_key: 'teste_agente', title: 'Teste do agente de vendas', position: 3, coluna: true }
+];
 
 const STAGE_KEYS = STAGES.map((s) => s.key);
+const ehColuna = (taskKey) => STAGE_KEYS.includes(taskKey);
 const TASK_STATUSES = ['pendente', 'feito', 'bloqueado'];
 const PARADO_DIAS = Number(process.env.CRM_ONBOARDING_ALERTA_DIAS ?? 7);
 
@@ -139,7 +147,7 @@ function decorate(row, tasks, agentePausado) {
   // Tarefas já feitas à frente da coluna atual: a franquia adiantou (ex.: CTN pelo formulário).
   const posicaoAtual = STAGE_KEYS.indexOf(row.stage);
   const antecipadas = row.stage === 'concluido' ? [] : tasks
-    .filter((t) => t.status === 'feito' && STAGE_KEYS.indexOf(t.task_key) > posicaoAtual)
+    .filter((t) => ehColuna(t.task_key) && t.status === 'feito' && STAGE_KEYS.indexOf(t.task_key) > posicaoAtual)
     .map((t) => ({ task_key: t.task_key, title: t.title, note: t.note }));
   const diasNaEtapa = Math.floor((Date.now() - parse(row.stage_changed_at)) / 8.64e7);
   return {
@@ -155,7 +163,10 @@ function decorate(row, tasks, agentePausado) {
     parada: row.stage !== 'concluido' && row.situacao === 'ativo' && diasNaEtapa >= PARADO_DIAS,
     prazo: situacaoDoPrazo(row),
     agente_pausado: agentePausado,
-    antecipadas
+    antecipadas,
+    // Tarefas sem coluna (o CTN), para o card mostrar se já foram feitas.
+    sem_coluna: tasks.filter((t) => !ehColuna(t.task_key))
+      .map((t) => ({ task_key: t.task_key, title: t.title, status: t.status, note: t.note }))
   };
 }
 
@@ -348,32 +359,42 @@ export async function updateOnboarding(id, patch = {}) {
   return getOnboarding(id);
 }
 
-export async function moveStage(id, stage, { actor = 'sistema' } = {}) {
+export async function moveStage(id, stage, { actor = 'sistema', forcar = false } = {}) {
   const atual = await getOnboarding(id);
   if (!STAGE_KEYS.includes(stage)) throw bad('Etapa inválida.');
   if (stage === atual.stage) return atual;
 
-  const origem = STAGE_KEYS.indexOf(atual.stage);
+  const origem = Math.max(0, STAGE_KEYS.indexOf(atual.stage));
   let destino = STAGE_KEYS.indexOf(stage);
-  // Avançando para uma etapa que a franquia já adiantou (ex.: CTN feito pelo
-  // formulário), o card segue direto para a próxima que ainda falta.
+  // Avançando para uma etapa já feita, o card segue direto para a próxima que falta.
   if (destino > origem) {
     const feitas = new Set(atual.tasks.filter((t) => t.status === 'feito').map((t) => t.task_key));
     while (destino < STAGE_KEYS.length - 1 && feitas.has(STAGE_KEYS[destino])) destino += 1;
   }
   const etapaFinal = STAGE_KEYS[destino];
 
+  // Concluir exige as tarefas sem coluna (o CTN). A importação de franquias já
+  // concluídas antes do CRM passa `forcar` e marca tudo como feito.
+  if (etapaFinal === 'concluido' && !forcar) {
+    const faltam = atual.tasks.filter((t) => !ehColuna(t.task_key) && t.status !== 'feito');
+    if (faltam.length) {
+      throw bad(`Falta o ${faltam.map((t) => t.title).join(' e o ')} para concluir. Marque a tarefa no card quando estiver feita.`);
+    }
+  }
+
   await tx(async (t) => {
     for (const task of atual.tasks) {
+      const coluna = ehColuna(task.task_key);
       const posicao = STAGE_KEYS.indexOf(task.task_key);
-      // Avançar marca como feitas as tarefas que ficaram para trás.
-      if (posicao < destino && task.status === 'pendente') {
+      // Avançar marca como feitas as colunas que ficaram para trás (e tudo, ao concluir à força).
+      const passou = coluna ? posicao < destino : (forcar && etapaFinal === 'concluido');
+      if (passou && task.status === 'pendente') {
         await t.run(`UPDATE onboarding_tasks SET status = 'feito', done_at = ?, updated_at = ? WHERE id = ?`,
           [now(), now(), task.id]);
       }
-      // Voltar reabre só as tarefas que o card atravessa de volta. As que estão à
-      // frente da coluna de origem ficam como estão: podem ter sido adiantadas.
-      if (posicao >= destino && posicao < origem && task.status === 'feito') {
+      // Voltar reabre só as colunas que o card atravessa de volta. As que estão à
+      // frente da coluna de origem, e o CTN, ficam como estão.
+      if (coluna && posicao >= destino && posicao < origem && task.status === 'feito') {
         await t.run(`UPDATE onboarding_tasks SET status = 'pendente', done_at = NULL, updated_at = ? WHERE id = ?`,
           [now(), task.id]);
       }
@@ -387,6 +408,20 @@ export async function moveStage(id, stage, { actor = 'sistema' } = {}) {
     await log('onboarding_etapa', `${atual.franchise_name} → ${rotulo}${pulou}`, { onboardingId: id, actor, t });
   });
   return getOnboarding(id);
+}
+
+/**
+ * A etapa CTN deixou de ser coluna. Cards que estavam nela vão para a coluna
+ * seguinte (Teste do agente de vendas), com o CTN ainda pendente. Roda na subida
+ * do servidor e não faz nada quando não há card na etapa antiga.
+ */
+export async function ajustarEtapasAntigas() {
+  const antigos = await all(`SELECT id, franchise_name FROM onboardings WHERE stage = 'ctn'`);
+  for (const o of antigos) {
+    await run(`UPDATE onboardings SET stage = 'teste_agente', stage_changed_at = ?, updated_at = ? WHERE id = ?`, [now(), now(), o.id]);
+    await log('onboarding_etapa', `${o.franchise_name} → Teste do agente de vendas (a coluna CTN saiu da esteira; o CTN segue como tarefa)`, { onboardingId: o.id, actor: 'sistema' });
+  }
+  return antigos.length;
 }
 
 /** Marca uma franquia importada já concluída: ela fica fora da meta de agilidade. */
@@ -412,13 +447,14 @@ export async function setTask(id, taskKey, patch = {}) {
 
     await log('onboarding_tarefa', `${task.title}: ${status}`, { onboardingId: id, actor: patch.actor ?? 'sistema', t });
 
-    // A etapa do card passa a ser a primeira tarefa que ainda falta. Quem marca
-    // de fora (o formulário) pode pedir para o card ficar onde está.
+    // A etapa do card passa a ser a primeira coluna que ainda falta. Com todas as
+    // colunas feitas, só conclui se o CTN (tarefa sem coluna) também estiver feito.
     if (patch.manterEtapa) return;
     const tasks = await tasksOf(id, t);
-    const pendente = tasks.find((x) => x.status !== 'feito');
-    const novaEtapa = pendente ? pendente.task_key : 'concluido';
-    const saiuDaEntrada = atual.stage !== 'nova' || tasks.some((x) => x.status !== 'pendente');
+    const pendente = tasks.find((x) => ehColuna(x.task_key) && x.status !== 'feito');
+    const semColunaOk = tasks.every((x) => ehColuna(x.task_key) || x.status === 'feito');
+    const novaEtapa = pendente ? pendente.task_key : (semColunaOk ? 'concluido' : STAGE_KEYS[STAGE_KEYS.length - 2]);
+    const saiuDaEntrada = atual.stage !== 'nova' || tasks.some((x) => ehColuna(x.task_key) && x.status !== 'pendente');
     if (saiuDaEntrada && novaEtapa !== atual.stage) {
       await t.run(`UPDATE onboardings SET stage = ?, stage_changed_at = ?, concluded_at = ?, updated_at = ? WHERE id = ?`,
         [novaEtapa, now(), novaEtapa === 'concluido' ? now() : null, now(), id]);

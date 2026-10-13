@@ -614,7 +614,22 @@ function onbCard(o) {
   if (o.bloqueada) tags.push('<span class="sb-badge sb-badge--danger">Tarefa travada</span>');
   if (o.agente_pausado) tags.push('<span class="sb-badge sb-badge--danger">Agente pausado</span>');
   for (const t of o.antecipadas ?? []) {
-    tags.push(`<span class="sb-badge sb-badge--accent" title="${esc(t.note || 'Feito antes de chegar a vez desta etapa')}">${ICON.check}${esc(t.task_key === 'ctn' ? 'CTN' : t.title)} já feito</span>`);
+    tags.push(`<span class="sb-badge sb-badge--accent" title="${esc(t.note || 'Feito antes de chegar a vez desta etapa')}">${ICON.check}${esc(t.title)} já feito</span>`);
+  }
+  // Tarefas sem coluna (o CTN): o card mostra se já foram feitas. Concluir exige que estejam.
+  if (o.stage !== 'concluido') {
+    const colunasFeitas = o.tasks.filter((t) => onb.stages.some((s) => s.key === t.task_key)).every((t) => t.status === 'feito');
+    for (const t of o.sem_coluna ?? []) {
+      if (t.status === 'feito') {
+        tags.push(`<span class="sb-badge sb-badge--accent" title="${esc(t.note || `${t.title} feito`)}">${ICON.check}${esc(t.title)} feito</span>`);
+      } else if (t.status === 'bloqueado') {
+        tags.push(`<span class="sb-badge sb-badge--danger" title="${esc(t.note)}">${esc(t.title)} travado</span>`);
+      } else if (colunasFeitas) {
+        tags.push(`<span class="sb-badge sb-badge--honey" title="Marque o ${esc(t.title)} no card para concluir">Falta só o ${esc(t.title)}</span>`);
+      } else {
+        tags.push(`<span class="sb-badge" title="Ainda não feito. Pode ser feito a qualquer momento, inclusive pela franquia no formulário de onboarding.">${esc(t.title)} pendente</span>`);
+      }
+    }
   }
   if (o.parada) tags.push(`<span class="sb-badge sb-badge--honey">Parada há ${o.dias_na_etapa}d</span>`);
   const prazo = seloDoPrazo(o.prazo);

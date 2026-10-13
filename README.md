@@ -57,7 +57,8 @@ ordem continua fazendo sentido.
 
 **Onboarding** é a esteira de implantação das franquias. Cada franquia é um card
 que anda pelas colunas, e as colunas são as tarefas: cadastro na OpenAI, criação
-de BM no Facebook, CTN e teste do agente de vendas. Dá para arrastar o card ou
+de BM no Facebook e teste do agente de vendas. O CTN é uma tarefa sem coluna,
+que aparece como selo no card e é exigida para concluir. Dá para arrastar o card ou
 marcar as tarefas no detalhe, que as duas coisas se mantêm em acordo. Franquias
 paradas há muitos dias ou com tarefa travada ficam sinalizadas.
 

@@ -5,8 +5,8 @@
  * "Acesso da 7Bee criado no sistema do Cartão de TODOS (CTN)" (ctn_acesso_ok).
  * Normalmente o CS orienta esse passo, mas às vezes a franquia faz antes. Aqui o
  * CRM confere o formulário e, quando a franquia já confirmou, marca a tarefa CTN
- * como feita. O card continua na coluna em que está e a esteira pula o CTN
- * quando chegar a vez dele.
+ * como feita. O CTN não tem coluna na esteira: aparece como selo no card, e a
+ * franquia só vai para Concluído com ele feito.
  *
  * O formulário guarda tudo numa planilha do Google, servida por um Apps Script.
  * As duas ações usadas aqui (listarFranquias e carregarProgresso) são as mesmas
@@ -128,8 +128,7 @@ export function conferir() {
         await setTask(o.id, 'ctn', {
           status: 'feito',
           note: `Feito pela franquia: confirmado no formulário de onboarding em ${ddmmaaaa(quando)}.`,
-          actor: ATOR,
-          manterEtapa: true
+          actor: ATOR
         });
         resultado.marcadas.push(o.franchise_name);
       } catch (err) {

@@ -266,4 +266,7 @@ server.listen(PORT, () => {
   console.log(`CRM 7Bee rodando em http://localhost:${PORT}`);
   whats.retomarSessao();
   formulario.agendar();
+  onb.ajustarEtapasAntigas()
+    .then((n) => { if (n) console.log(`Esteira: ${n} card(s) saíram da antiga coluna CTN para Teste do agente de vendas.`); })
+    .catch((err) => console.error('Esteira: não consegui ajustar a coluna CTN antiga:', err.message));
 });
