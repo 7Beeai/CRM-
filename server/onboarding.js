@@ -136,6 +136,11 @@ function tasksOf(id, q = db) {
 
 function decorate(row, tasks, agentePausado) {
   const feitas = tasks.filter((t) => t.status === 'feito').length;
+  // Tarefas já feitas à frente da coluna atual: a franquia adiantou (ex.: CTN pelo formulário).
+  const posicaoAtual = STAGE_KEYS.indexOf(row.stage);
+  const antecipadas = row.stage === 'concluido' ? [] : tasks
+    .filter((t) => t.status === 'feito' && STAGE_KEYS.indexOf(t.task_key) > posicaoAtual)
+    .map((t) => ({ task_key: t.task_key, title: t.title, note: t.note }));
   const diasNaEtapa = Math.floor((Date.now() - parse(row.stage_changed_at)) / 8.64e7);
   return {
     ...row,
@@ -149,7 +154,8 @@ function decorate(row, tasks, agentePausado) {
     dias_na_etapa: diasNaEtapa,
     parada: row.stage !== 'concluido' && row.situacao === 'ativo' && diasNaEtapa >= PARADO_DIAS,
     prazo: situacaoDoPrazo(row),
-    agente_pausado: agentePausado
+    agente_pausado: agentePausado,
+    antecipadas
   };
 }
 
@@ -347,27 +353,38 @@ export async function moveStage(id, stage, { actor = 'sistema' } = {}) {
   if (!STAGE_KEYS.includes(stage)) throw bad('Etapa inválida.');
   if (stage === atual.stage) return atual;
 
-  const destino = STAGE_KEYS.indexOf(stage);
+  const origem = STAGE_KEYS.indexOf(atual.stage);
+  let destino = STAGE_KEYS.indexOf(stage);
+  // Avançando para uma etapa que a franquia já adiantou (ex.: CTN feito pelo
+  // formulário), o card segue direto para a próxima que ainda falta.
+  if (destino > origem) {
+    const feitas = new Set(atual.tasks.filter((t) => t.status === 'feito').map((t) => t.task_key));
+    while (destino < STAGE_KEYS.length - 1 && feitas.has(STAGE_KEYS[destino])) destino += 1;
+  }
+  const etapaFinal = STAGE_KEYS[destino];
+
   await tx(async (t) => {
-    // Avançar na esteira marca como feitas as tarefas que ficaram para trás.
     for (const task of atual.tasks) {
       const posicao = STAGE_KEYS.indexOf(task.task_key);
-      const deveEstarFeita = posicao < destino;
-      if (deveEstarFeita && task.status === 'pendente') {
+      // Avançar marca como feitas as tarefas que ficaram para trás.
+      if (posicao < destino && task.status === 'pendente') {
         await t.run(`UPDATE onboarding_tasks SET status = 'feito', done_at = ?, updated_at = ? WHERE id = ?`,
           [now(), now(), task.id]);
       }
-      if (!deveEstarFeita && task.status === 'feito') {
+      // Voltar reabre só as tarefas que o card atravessa de volta. As que estão à
+      // frente da coluna de origem ficam como estão: podem ter sido adiantadas.
+      if (posicao >= destino && posicao < origem && task.status === 'feito') {
         await t.run(`UPDATE onboarding_tasks SET status = 'pendente', done_at = NULL, updated_at = ? WHERE id = ?`,
           [now(), task.id]);
       }
     }
 
     await t.run(`UPDATE onboardings SET stage = ?, stage_changed_at = ?, concluded_at = ?, updated_at = ? WHERE id = ?`,
-      [stage, now(), stage === 'concluido' ? now() : null, now(), id]);
+      [etapaFinal, now(), etapaFinal === 'concluido' ? now() : null, now(), id]);
 
-    const rotulo = STAGES.find((s) => s.key === stage).label;
-    await log('onboarding_etapa', `${atual.franchise_name} → ${rotulo}`, { onboardingId: id, actor, t });
+    const rotulo = STAGES.find((s) => s.key === etapaFinal).label;
+    const pulou = etapaFinal !== stage ? ` (pulou ${STAGES.find((s) => s.key === stage).label}, já feito)` : '';
+    await log('onboarding_etapa', `${atual.franchise_name} → ${rotulo}${pulou}`, { onboardingId: id, actor, t });
   });
   return getOnboarding(id);
 }
@@ -395,7 +412,9 @@ export async function setTask(id, taskKey, patch = {}) {
 
     await log('onboarding_tarefa', `${task.title}: ${status}`, { onboardingId: id, actor: patch.actor ?? 'sistema', t });
 
-    // A etapa do card passa a ser a primeira tarefa que ainda falta.
+    // A etapa do card passa a ser a primeira tarefa que ainda falta. Quem marca
+    // de fora (o formulário) pode pedir para o card ficar onde está.
+    if (patch.manterEtapa) return;
     const tasks = await tasksOf(id, t);
     const pendente = tasks.find((x) => x.status !== 'feito');
     const novaEtapa = pendente ? pendente.task_key : 'concluido';

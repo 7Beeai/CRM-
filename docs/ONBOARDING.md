@@ -120,6 +120,40 @@ CS, e é uma escolha de vocês, não uma limitação do CRM.
 Enquanto isso não existe, o botão **Nova franquia** cadastra na mão em dez
 segundos, e a esteira funciona igual.
 
+## CTN feito antes pela franquia
+
+No formulário de onboarding que a franquia recebe (onboard.7bee.ai) há o item
+**Acesso da 7Bee criado no sistema do Cartão de TODOS (CTN)**. Normalmente o CS
+orienta esse passo, mas às vezes a franquia faz antes e clica em "Acesso criado".
+
+O CRM confere o formulário sozinho: na subida do servidor e depois a cada 30
+minutos. A conferência vale para as franquias em andamento com a tarefa CTN
+pendente. Quando a franquia já confirmou:
+
+- a tarefa CTN fica feita, com a anotação "Feito pela franquia: confirmado no
+  formulário de onboarding em DD/MM/AAAA";
+- o histórico registra a ação em nome de "formulário de onboarding";
+- o card **continua na coluna em que está** e ganha o selo **CTN já feito**;
+- quando o card avança e chega a vez do CTN, ele passa direto para a próxima
+  etapa que falta. O histórico registra "pulou CTN, já feito".
+
+Para conferir na hora, use o botão **Conferir formulário** na aba Onboarding. A
+conferência leva uns 20 segundos.
+
+O nome da franquia no CRM e o nome da unidade no formulário são comparados sem
+acento, sem o prefixo "CDT" e sem a sigla do estado. Assim, "Barra de São
+Francisco ES" casa com "CDT BARRA DE SÃO FRANCISCO", e "Guriri ES" casa com
+"CDT GURIRIES". Do formulário, o CRM lê só o item do CTN. Documentos e dados dos
+sócios não são guardados.
+
+Mover um card para trás reabre só as etapas que ele atravessa. Uma etapa já
+feita à frente da coluna de origem continua feita.
+
+| Variável | Para quê | Padrão |
+| --- | --- | --- |
+| `CRM_FORMULARIO_URL` | endereço `/exec` do Apps Script do onboarding | o do onboard.7bee.ai |
+| `CRM_FORMULARIO_INTERVALO_MIN` | minutos entre conferências (`0` desliga a automática) | `30` |
+
 ## API
 
 | Método e rota | O que faz |
@@ -131,6 +165,8 @@ segundos, e a esteira funciona igual.
 | `POST /api/onboarding/:id/stage` | move de etapa |
 | `PATCH /api/onboarding/:id/tasks/:tarefa` | muda o status de uma tarefa |
 | `GET /api/onboarding/:id/activities` | histórico da franquia |
+| `POST /api/onboarding/formulario/conferir` | confere agora no formulário de onboarding quem já fez o CTN |
+| `GET /api/onboarding/formulario` | quando foi a última conferência |
 | `DELETE /api/onboarding/:id` | remove a franquia |
 | `POST /api/onboarding/whatsapp-group` | entrada automática por grupo novo |
 | `GET /api/onboarding/stats` | indicadores da esteira |

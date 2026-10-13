@@ -613,6 +613,9 @@ function onbCard(o) {
   if (o.origem === 'whatsapp') tags.push('<span class="sb-badge sb-badge--info">Veio do WhatsApp</span>');
   if (o.bloqueada) tags.push('<span class="sb-badge sb-badge--danger">Tarefa travada</span>');
   if (o.agente_pausado) tags.push('<span class="sb-badge sb-badge--danger">Agente pausado</span>');
+  for (const t of o.antecipadas ?? []) {
+    tags.push(`<span class="sb-badge sb-badge--accent" title="${esc(t.note || 'Feito antes de chegar a vez desta etapa')}">${ICON.check}${esc(t.task_key === 'ctn' ? 'CTN' : t.title)} já feito</span>`);
+  }
   if (o.parada) tags.push(`<span class="sb-badge sb-badge--honey">Parada há ${o.dias_na_etapa}d</span>`);
   const prazo = seloDoPrazo(o.prazo);
   if (prazo) tags.unshift(prazo);
@@ -1092,6 +1095,27 @@ async function abrirWhats() {
 }
 
 $('#open-whats').addEventListener('click', abrirWhats);
+
+// Confere no formulário de onboarding se alguma franquia já criou o acesso do CTN.
+$('#conferir-formulario').addEventListener('click', async (e) => {
+  const botao = e.currentTarget;
+  const texto = botao.lastChild.textContent;
+  botao.disabled = true;
+  botao.lastChild.textContent = 'Conferindo…';
+  try {
+    const r = await apiCall('/onboarding/formulario/conferir', { method: 'POST' });
+    if (r.marcadas.length) toast(`CTN feito pela franquia: ${r.marcadas.join(', ')}.`);
+    else if (r.conferidas) toast(`Formulário conferido: nenhuma franquia nova com o CTN feito (${r.conferidas} ${r.conferidas === 1 ? 'conferida' : 'conferidas'}).`);
+    else toast('Nenhuma franquia em andamento com o CTN pendente.');
+    if (r.sem_unidade.length) console.info('Sem unidade no formulário:', r.sem_unidade.join(', '));
+    await renderOnboarding();
+  } catch (err) {
+    toast(`Não consegui conferir o formulário: ${err.message}`);
+  } finally {
+    botao.disabled = false;
+    botao.lastChild.textContent = texto;
+  }
+});
 $('#whats-fechar').addEventListener('click', () => $('#modal-whats').close());
 $('#modal-whats').addEventListener('close', () => { pararPolling(); atualizarBotaoWhats(); });
 
@@ -1309,6 +1333,7 @@ for (const [sel, icone] of [
   ['#new-contact', ICON.plus],
   ['#new-onboarding', ICON.plus],
   ['#open-whats', ICON.chat],
+  ['#conferir-formulario', ICON.check],
   ['#user-chip', ICON.user],
   ['#period-btn', ICON.calendar]
 ]) {

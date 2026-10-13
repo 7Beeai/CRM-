@@ -9,6 +9,7 @@ import * as evolution from './evolution.js';
 import * as pausas from './pausas.js';
 import { verificarBanco } from './db.js';
 import * as auth from './auth.js';
+import * as formulario from './formulario.js';
 
 // Com a Evolution configurada, a tela do WhatsApp lê da instância dela; sem ela, usa o QR code.
 const whats = evolution.configurado ? evolution : baileys;
@@ -146,6 +147,13 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { abelha: null, animada: false });
     }
     if (pathname === '/api/onboarding/meta' && req.method === 'GET') return send(res, 200, onb.onboardingMeta);
+    // Formulário de onboarding da franquia: CTN feito antes da hora vira tarefa concluída.
+    if (pathname === '/api/onboarding/formulario' && req.method === 'GET') {
+      return send(res, 200, { ultima_conferencia: await formulario.ultimaConferencia() });
+    }
+    if (pathname === '/api/onboarding/formulario/conferir' && req.method === 'POST') {
+      return send(res, 200, await formulario.conferir());
+    }
     if (pathname === '/api/onboarding/stats' && req.method === 'GET') return send(res, 200, await onb.onboardingStats(q));
 
     if (pathname === '/api/onboarding') {
@@ -257,4 +265,5 @@ await verificarBanco();
 server.listen(PORT, () => {
   console.log(`CRM 7Bee rodando em http://localhost:${PORT}`);
   whats.retomarSessao();
+  formulario.agendar();
 });

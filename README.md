@@ -38,6 +38,7 @@ Variáveis de ambiente:
 | `CRM_ONBOARDING_PRAZO_UTEIS` | `1` conta a meta em dias úteis | dias corridos |
 | `EVOLUTION_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_API_KEY` | lê o WhatsApp do CS pela Evolution API, ver [`docs/WHATSAPP.md`](docs/WHATSAPP.md) | vazio (usa QR code) |
 | `CRM_EVOLUTION_TIMEOUT_GRUPOS_S` | segundos de espera pela lista de grupos da Evolution (instância com muitos grupos passa de 100 s) | `90` |
+| `CRM_FORMULARIO_URL`, `CRM_FORMULARIO_INTERVALO_MIN` | confere no formulário de onboarding se a franquia já fez o CTN, ver [`docs/ONBOARDING.md`](docs/ONBOARDING.md) | o do onboard.7bee.ai, a cada 30 min |
 | `CRM_WHATSAPP_FILTRO` | só grupos com esse nome entram sozinhos na esteira, ex.: `CDT` | vazio (todos) |
 | `CRM_WHATSAPP_IGNORAR` | grupos que nunca viram franquia, ex.: `gest[aã]o` | vazio |
 
