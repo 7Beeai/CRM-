@@ -250,6 +250,42 @@ No CRM, o grupo pausado aparece em vermelho no topo da Triagem, com os botões
 3. **Ajuste contínuo.** Cada "resposta ruim" marcada no CRM vira correção na
    base de conhecimento.
 
+## Varredura de pendências (12h, 14h, 16h e 18h)
+
+Regra da 7Bee: **nenhuma mensagem de franquia pode passar de 24 horas sem
+resposta.** O fluxo "Pendências nos grupos CDT — 12h 14h 16h 18h (7Bee)" roda
+nesses horários (fuso de Brasília), todos os dias, e faz o seguinte:
+
+1. Pega no CRM a lista de franquias com grupo (em andamento e concluídas, menos
+   as canceladas).
+2. Lê as últimas 40 mensagens de cada grupo na Evolution, só para leitura.
+3. Marca como pendência o que a franquia mandou depois da última fala da 7Bee
+   (Guilherme ou agente pelo número dele, Victor ou André). Não entram como
+   pendência:
+   - recados como "ok", "obrigado" e "planilha inclusa";
+   - figurinhas e reações;
+   - mensagens com menos de 30 minutos.
+4. Registra cada pendência no CRM, em **Precisam de você**. A prioridade é alta a
+   partir de 12 horas sem resposta. Rodar de novo não duplica a mensagem.
+5. Manda ao Guilherme um resumo no WhatsApp, pela instância `Victor - 7Bee`. O
+   resumo sai só quando há pendência.
+
+O maior intervalo entre duas varreduras é das 18h às 12h do dia seguinte, ou
+seja, 18 horas. Por isso, toda mensagem aparece pelo menos uma vez antes de
+completar 24 horas.
+
+Os ajustes ficam no nó **Configuração** do fluxo:
+- número do Guilherme;
+- espera mínima (30 minutos);
+- limite de urgência (12 horas);
+- identificadores do Victor e do André.
+
+As credenciais são as mesmas do agente: "CRM 7Bee (token)" e
+"Evolution (apikey)".
+
+Os arquivos JSON dos três fluxos **não ficam no Git**, porque têm o CPF do
+operador e identificadores da equipe e este repositório é público.
+
 ## Onde está no n8n
 
 Em 28/09/2026 foram criados dois fluxos, os dois **desligados**:
