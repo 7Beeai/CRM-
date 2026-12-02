@@ -288,7 +288,10 @@ operador e identificadores da equipe e este repositório é público.
 
 ## Onde está no n8n
 
-Em 28/09/2026 foram criados dois fluxos, os dois **desligados**:
+Em 28/09/2026 foram criados dois fluxos desligados no n8n de produção da 7Bee.
+Eles nunca rodaram e foram apagados em 02/12/2026, para serem importados num n8n
+exclusivo de testes. Os arquivos JSON dos fluxos estão com o Victor, fora do Git.
+Os fluxos são:
 
 | Fluxo | O que faz |
 | --- | --- |
