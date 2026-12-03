@@ -1302,7 +1302,7 @@ function desenharCarteira() {
       ${f.acessos.map((a, i) => `<td class="k"><i class="fq-c fq-c--${classeAcesso(a)}" title="${esc(d.acessos[i].label)}: ${esc(ACESSO_TEXTO[a.status])}"></i></td>`).join('')}
       ${d.agentes.map((a, i) => `<td class="k${i ? '' : ' sep'}"><i class="fq-c ${f.agentes?.[a.key] ? 'fq-c--feito' : ''}" title="${esc(a.label)}: ${f.agentes ? (f.agentes[a.key] ? 'ligado' : 'desligado') : 'sem fluxo no n8n'}"></i></td>`).join('')}
       <td class="sep">${atual ? `<span class="fq-camp">${esc(atual.nome)}</span>` : '<span class="fq-camp fq-camp--off">nenhuma</span>'}</td>
-      <td class="sep hidem"><span class="fq-num">${at ? `${at.total} · ${at.total ? Math.round(at.ia / at.total * 100) : 0}%` : f.tem_grupo ? '0' : 'sem grupo'}</span>${pend ? ` <span class="fq-num ${at.maior_espera_horas >= 24 ? 'fq-num--alerta' : ''}">· ${pend} (${num(at.maior_espera_horas)}h)</span>` : ''}</td>
+      <td class="sep hidem"><span class="fq-num">${at?.total ? `${at.total} · ${Math.round(at.ia / at.total * 100)}%` : f.tem_grupo ? 'sem mensagens' : 'sem grupo'}</span>${pend ? ` <span class="fq-num ${at.maior_espera_horas >= 24 ? 'fq-num--alerta' : ''}">· ${pend} (${num(at.maior_espera_horas)}h)</span>` : ''}</td>
     </tr>`;
   }).join('') || `<tr><td colspan="${d.acessos.length + d.agentes.length + 3}" class="fq-vazio">Nenhuma franquia com esse filtro.</td></tr>`;
   $('#fq-tabela').innerHTML = `${cab}<tbody>${linhas}</tbody>`;
