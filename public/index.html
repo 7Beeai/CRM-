@@ -141,7 +141,6 @@
     <div class="page-head">
       <h2 class="sb-section sb-section--bar">Carteira de franquias</h2>
       <button class="sb-btn" id="fq-atualizar" type="button" title="Relê os fluxos do n8n e os acessos do formulário de onboarding">Atualizar fontes</button>
-      <button class="sb-btn sb-btn--primary" id="fq-nova-campanha" type="button">Nova campanha</button>
     </div>
     <div class="sb-stats" id="fq-kpis"></div>
     <p class="subtitle" id="fq-fontes"></p>
@@ -166,28 +165,18 @@
 
   <!-- ------------------------------ CAMPANHAS ----------------------------- -->
   <section id="view-campanhas" class="view" hidden>
-    <div class="page-head">
-      <h2 class="sb-section sb-section--bar">Campanhas</h2>
-      <button class="sb-btn" id="cp-novo-tipo" type="button">Novo tipo</button>
-      <button class="sb-btn sb-btn--primary" id="cp-nova" type="button">Nova campanha</button>
-    </div>
+    <h2 class="sb-section sb-section--bar">Campanhas nas franquias</h2>
     <div class="sb-stats" id="cp-kpis"></div>
     <div id="cp-notice" hidden></div>
+    <div class="cp-catalogo" id="cp-catalogo"></div>
+
+    <h2 class="sb-section">Por franquia</h2>
+    <p class="subtitle">Clique numa franquia para marcar o que está rodando, planejar as próximas e anotar diferenças de texto ou imagem.</p>
     <div class="sb-toolbar">
-      <input type="search" id="cp-busca" class="sb-field sb-field--grow" placeholder="Buscar campanha ou franquia…" aria-label="Buscar campanhas" />
-      <select id="cp-tipo" class="sb-field" aria-label="Tipo de campanha"><option value="">Todo tipo</option></select>
+      <input type="search" id="cp-busca" class="sb-field sb-field--grow" placeholder="Buscar franquia…" aria-label="Buscar franquia" />
+      <div class="fq-filtros" id="cp-filtros" role="group" aria-label="Filtrar franquias"></div>
     </div>
-    <div class="cp-board" id="cp-board"></div>
-
-    <div id="cp-n8n-bloco" hidden>
-      <h2 class="sb-section sb-section--honey">Detectadas no n8n</h2>
-      <p class="subtitle">Campanhas que existem como fluxo no n8n e ainda não estão no CRM. Traga para cá para editar.</p>
-      <div class="cp-n8n" id="cp-n8n"></div>
-    </div>
-
-    <h2 class="sb-section">Tipos de campanha</h2>
-    <p class="subtitle">O catálogo do que dá para fazer com os agentes de relacionamento. Edite à vontade.</p>
-    <div class="table-wrap"><table class="table" id="cp-tipos"></table></div>
+    <div class="table-wrap"><table class="table cp-tabela" id="cp-tabela"></table></div>
   </section>
 
   <!-- ------------------------------ CONTATOS ------------------------------ -->

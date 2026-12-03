@@ -126,8 +126,7 @@ async function openModal({ title, fields, confirmLabel = 'Salvar' }) {
       }
       if (f.type === 'multi') {
         const marcados = new Set((f.value ?? []).map(String));
-        const atalhos = f.atalhos ? `<div class="fq-atalhos"><button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-multi="todas">Marcar todas</button><button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-multi="nenhuma">Limpar</button></div>` : '';
-        return `<fieldset class="full"><legend>${esc(f.label)}</legend>${atalhos}<div class="fq-multi">${f.options.map((o) =>
+        return `<fieldset class="full"><legend>${esc(f.label)}</legend><div class="fq-multi">${f.options.map((o) =>
           `<label><input type="checkbox" name="${f.name}" value="${esc(o.value)}"${marcados.has(String(o.value)) ? ' checked' : ''} />${esc(o.label)}</label>`).join('')}</div></fieldset>`;
       }
       if (f.type === 'checkbox') {
@@ -1232,7 +1231,8 @@ const FASE = {
 const dma = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}` : '');
 const quandoLido = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'nunca');
 const contar = (f, status) => f.acessos.filter((a) => a.status === status).length;
-const campanhaAtual = (f) => f.campanhas.find((c) => c.momento === 'atual');
+const campanhasAgora = (f) => f.campanhas?.atuais ?? [];
+const campanhaAtual = (f) => campanhasAgora(f)[0];
 const pendentesAbertas = (f) => f.atendimento?.pendentes.length ?? 0;
 const classeAcesso = (a) => (a.status === 'nao_se_aplica' ? '' : a.bloqueado ? 'bloqueado' : a.status);
 
@@ -1242,7 +1242,7 @@ const FQ_FILTROS = [
   ['pendentes', 'Com acesso pendente', (f) => contar(f, 'pendente') > 0],
   ['atendimento', 'Com mensagem esperando', (f) => pendentesAbertas(f) > 0],
   ['campanha', 'Com campanha agora', (f) => Boolean(campanhaAtual(f))],
-  ['sem_campanha', 'Sem próxima campanha', (f) => f.fase === 'operacao' && !f.campanhas.some((c) => c.momento === 'futura')]
+  ['sem_campanha', 'Sem próxima campanha', (f) => f.fase === 'operacao' && !(f.campanhas?.futuras ?? []).length]
 ];
 
 async function renderFranquias() {
@@ -1302,7 +1302,7 @@ function desenharCarteira() {
       <td class="u">${esc(f.nome)}${f.sigla ? `<span class="fq-sigla">${esc(f.sigla)}</span>` : ''}</td>
       ${f.acessos.map((a, i) => `<td class="k"><i class="fq-c fq-c--${classeAcesso(a)}" title="${esc(d.acessos[i].label)}: ${esc(ACESSO_TEXTO[a.status])}"></i></td>`).join('')}
       ${d.agentes.map((a, i) => `<td class="k${i ? '' : ' sep'}"><i class="fq-c ${f.agentes?.[a.key] ? 'fq-c--feito' : ''}" title="${esc(a.label)}: ${f.agentes ? (f.agentes[a.key] ? 'ligado' : 'desligado') : 'sem fluxo no n8n'}"></i></td>`).join('')}
-      <td class="sep">${atual ? `<span class="fq-camp">${esc(atual.nome)}</span>` : '<span class="fq-camp fq-camp--off">nenhuma</span>'}</td>
+      <td class="sep">${atual ? `<span class="fq-camp" title="${esc(campanhasAgora(f).map((c) => c.nome).join(', '))}${f.campanhas.fonte_atual === 'n8n' ? ' (pelo n8n)' : ''}">${esc(atual.nome)}${campanhasAgora(f).length > 1 ? ` +${campanhasAgora(f).length - 1}` : ''}</span>` : '<span class="fq-camp fq-camp--off">nenhuma</span>'}</td>
       <td class="sep hidem"><span class="fq-num">${at?.total ? `${at.total} · ${Math.round(at.ia / at.total * 100)}%` : f.tem_grupo ? 'sem mensagens' : 'sem grupo'}</span>${pend ? ` <span class="fq-num ${at.maior_espera_horas >= 24 ? 'fq-num--alerta' : ''}">· ${pend} (${num(at.maior_espera_horas)}h)</span>` : ''}</td>
     </tr>`;
   }).join('') || `<tr><td colspan="${d.acessos.length + d.agentes.length + 3}" class="fq-vazio">Nenhuma franquia com esse filtro.</td></tr>`;
@@ -1338,19 +1338,7 @@ function abrirFicha(id, { rolar = true } = {}) {
     ? d.agentes.map((a) => `<span class="fq-agente ${f.agentes[a.key] ? '' : 'fq-agente--off'}">${esc(a.label)}</span>`).join('')
     : '<p class="fq-vazio">Nenhum fluxo desta unidade no n8n de produção.</p>';
 
-  const ordem = { atual: 0, futura: 1, pausada: 2, passada: 3 };
-  const camps = [...f.campanhas].sort((a, b) => ordem[a.momento] - ordem[b.momento] || String(b.inicio ?? b.criada ?? '').localeCompare(String(a.inicio ?? a.criada ?? '')));
-  const textoCamp = (c) => {
-    if (c.fonte === 'n8n') return `só no n8n · fluxo ${c.ligada ? 'ligado' : 'desligado'} · criado em ${dma(c.criada)}, mudou em ${dma(c.atualizada)}`;
-    return [SITUACAO_TEXTO[c.situacao], c.tipo === c.nome ? '' : c.tipo, periodoTexto(c), c.descricao].filter(Boolean).join(' · ');
-  };
-  const camp = camps.map((c) => `<li class="${c.momento}"><i class="dot"></i>
-      <span><b>${esc(c.nome)}</b><small>${esc(textoCamp(c))}</small></span>
-      <span class="acoes">${c.fonte === 'crm'
-        ? `<button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-cp-editar="${c.id}">Editar</button>`
-        : `<button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-cp-importar="${esc(c.chave ?? '')}" title="Cria a campanha no CRM com as unidades onde o fluxo está ligado">Trazer para o CRM</button>`}</span></li>`).join('');
-  const semFutura = !f.campanhas.some((c) => c.momento === 'futura')
-    ? '<li class="futura"><i class="dot"></i><span><b>Próxima campanha</b><small>nenhuma planejada ainda</small></span><span></span></li>' : '';
+  const campanhas = blocoCampanhas(f);
 
   const at = f.atendimento;
   let atendimento;
@@ -1386,7 +1374,7 @@ function abrirFicha(id, { rolar = true } = {}) {
     <p class="fq-sub">${feitos} de ${f.acessos.length} acessos confirmados${provaveis ? `, ${provaveis} prováveis` : ''} · ${f.no_formulario ? 'preencheu o formulário' : 'não aparece no formulário'}${f.whatsapp_link ? ` · <a href="${esc(f.whatsapp_link)}" target="_blank" rel="noopener">abrir grupo</a>` : ''}</p>
     <div class="fq-sec"><h4>Acessos</h4><div class="fq-acessos">${acessos}</div></div>
     <div class="fq-sec"><h4>Agentes</h4><div class="fq-agentes">${agentes}</div></div>
-    <div class="fq-sec"><h4>Campanhas <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-cp-nova-para="${f.id}">Planejar</button></h4><ul class="fq-tl">${camp}${semFutura}</ul></div>
+    <div class="fq-sec" id="fq-campanhas"><h4>Campanhas</h4>${campanhas}</div>
     <div class="fq-sec"><h4>Atendimento no grupo</h4>${atendimento}</div>`;
   if (rolar && window.innerWidth < 1180) $('#fq-ficha').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -1414,7 +1402,6 @@ async function marcarAcessoDaFicha(item) {
   await renderFranquias();
 }
 
-$('#fq-nova-campanha').addEventListener('click', () => editorCampanha({ unidades: fq.sel ? [fq.sel] : [] }).then((ok) => ok && renderFranquias()).catch((err) => toast(err.message)));
 $('#fq-atualizar').addEventListener('click', async (e) => {
   const btn = e.currentTarget;
   btn.disabled = true;
@@ -1444,164 +1431,156 @@ $('#fq-ficha').addEventListener('click', async (e) => {
 });
 
 /* -------------------------------- campanhas --------------------------------- */
-// Campanhas dos agentes de relacionamento: catálogo de tipos, quadro por situação
-// e as campanhas que só existem no n8n. O mesmo editor serve a aba e a ficha.
+// As campanhas são padrão (catálogo no servidor). Por franquia o CS marca o que
+// está rodando, planeja as próximas e anota diferenças de texto ou imagem.
+// A ficha da franquia edita; a aba Campanhas mostra o conjunto.
 
-const cp = { dados: null, busca: '', tipo: '' };
-const SITUACAO_TEXTO = { no_ar: 'No ar', planejada: 'Planejada', pausada: 'Pausada', encerrada: 'Encerrada' };
-const periodoTexto = (c) => (c.inicio && c.fim ? `${dma(c.inicio)} a ${dma(c.fim)}` : c.inicio ? `a partir de ${dma(c.inicio)}` : c.fim ? `até ${dma(c.fim)}` : '');
+const cp = { filtro: 'todas', busca: '' };
+const dataCurta = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '');
 
-async function editorCampanha({ id = null, unidades = [] } = {}) {
-  const d = await apiCall('/campanhas');
-  if (!d.tabelas_prontas) throw new Error('Falta aplicar a migration 20261203000002_campanhas.sql no Supabase.');
-  const c = id ? d.campanhas.find((x) => x.id === id) : { situacao: 'planejada', unidades };
-  if (!c) throw new Error('Campanha não encontrada.');
-  const tipos = d.tipos.filter((t) => t.ativo || t.id === c.tipo_id);
-  const r = await openModal({
-    title: id ? `Editar · ${c.nome}` : 'Nova campanha',
-    confirmLabel: id ? 'Salvar' : 'Criar',
-    fields: [
-      { name: 'tipo_id', label: 'Tipo', type: 'select', value: c.tipo_id ? String(c.tipo_id) : '',
-        options: [{ value: '', label: 'Sem tipo' }, ...tipos.map((t) => ({ value: String(t.id), label: t.nome }))] },
-      { name: 'nome', label: 'Nome da campanha', value: c.nome ?? '', required: true },
-      { name: 'situacao', label: 'Situação', type: 'select', value: c.situacao, options: d.situacoes.map((x) => ({ value: x.key, label: x.label })) },
-      { name: 'inicio', label: 'Começa em', type: 'date', value: c.inicio ?? '' },
-      { name: 'fim', label: 'Termina em', type: 'date', value: c.fim ?? '' },
-      { name: 'descricao', label: 'Oferta, público e mensagem', type: 'textarea', value: c.descricao ?? '' },
-      { name: 'unidades', label: 'Franquias onde roda', type: 'multi', atalhos: true, value: (c.unidades ?? []).map(String),
-        options: d.franquias.map((f) => ({ value: String(f.id), label: f.nome })) }
-    ]
-  });
-  if (!r) return false;
-  if (id) await apiCall(`/campanhas/${id}`, { method: 'PATCH', body: r });
-  else await apiCall('/campanhas', { method: 'POST', body: r });
-  toast(id ? 'Campanha salva.' : 'Campanha criada.');
-  return true;
+function blocoCampanhas(f) {
+  const d = fq.dados;
+  if (!d.campanhas_prontas) return '<p class="fq-vazio">Falta aplicar a migration 20261203000002_campanhas.sql no Supabase para editar as campanhas.</p>';
+  const c = f.campanhas;
+  const ligadas = new Set(c.atuais.map((x) => x.key).filter(Boolean));
+  const doN8n = c.fonte_atual === 'n8n';
+  const foraDoCatalogo = c.atuais.filter((x) => !x.key).map((x) => x.nome);
+  const chips = d.catalogo.map((k) => `<button type="button" class="cp-chip${doN8n ? ' cp-chip--n8n' : ''}" data-cp-atual="${k.key}" aria-pressed="${ligadas.has(k.key)}" title="${esc(k.descricao)}">${esc(k.nome)}</button>`).join('');
+  const futuras = c.futuras.map((x) => `<li>
+      <span>${esc(x.nome)}</span>
+      <input type="date" class="sb-field" value="${esc(x.previsto_para ?? '')}" data-cp-futura-data="${x.id}" aria-label="Data prevista de ${esc(x.nome)}" />
+      <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-cp-comecar="${x.id}" title="Passa para Rodando agora">Começou</button>
+      <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-cp-remover="${x.id}">Remover</button></li>`).join('');
+  const quem = c.observacoes_em ? `Atualizado por ${c.observacoes_por} em ${quandoLido(`${String(c.observacoes_em).replace(' ', 'T')}Z`)}` : '';
+  const estado = doN8n ? '<small>pelo n8n (fluxo ligado). Clique para confirmar ou mudar.</small>'
+    : c.fonte_atual === 'crm' ? '<small>marcado no CRM</small>' : '<small>nada rodando</small>';
+  return `
+    <div class="fq-camp-bloco"><h5>Rodando agora ${estado}</h5>
+      <div class="cp-chips">${chips}</div>
+      ${foraDoCatalogo.length ? `<p class="fq-sub">Também ligado no n8n, fora do catálogo: ${esc(foraDoCatalogo.join(', '))}.</p>` : ''}</div>
+    <div class="fq-camp-bloco"><h5>Próximas campanhas</h5>
+      ${futuras ? `<ul class="cp-futuras">${futuras}</ul>` : '<p class="fq-vazio">Nenhuma planejada.</p>'}
+      <div class="cp-nova">
+        <select class="sb-field" id="cp-nova-campanha" aria-label="Próxima campanha"><option value="">Escolha a campanha…</option>${d.catalogo.map((k) => `<option value="${k.key}">${esc(k.nome)}</option>`).join('')}</select>
+        <input type="date" class="sb-field" id="cp-nova-data" aria-label="Data prevista" />
+        <button type="button" class="sb-btn sb-btn--sm" data-cp-adicionar="1">Adicionar</button>
+      </div></div>
+    <div class="fq-camp-bloco cp-obs"><h5>Observações <small>texto ou imagem diferente do padrão nesta franquia</small></h5>
+      <textarea class="sb-field" id="cp-obs" placeholder="Ex.: a imagem usa o logo da unidade; o texto não cita o sorteio.">${esc(c.observacoes)}</textarea>
+      <div class="rodape"><span>${esc(quem)}</span><button type="button" class="sb-btn sb-btn--sm" data-cp-obs="1">Salvar observações</button></div></div>`;
 }
 
-async function editorTipo(tipo = null) {
-  const r = await openModal({
-    title: tipo ? `Tipo · ${tipo.nome}` : 'Novo tipo de campanha',
-    confirmLabel: tipo ? 'Salvar' : 'Criar',
-    fields: [
-      { name: 'nome', label: 'Nome', value: tipo?.nome ?? '', required: true },
-      { name: 'descricao', label: 'Para que serve, como funciona', type: 'textarea', value: tipo?.descricao ?? '' },
-      ...(tipo ? [{ name: 'ativo', label: 'Ativo (aparece ao criar campanha)', type: 'checkbox', value: tipo.ativo }] : [])
-    ]
-  });
-  if (!r) return false;
-  if (tipo) await apiCall(`/campanhas/tipos/${tipo.id}`, { method: 'PATCH', body: r });
-  else await apiCall('/campanhas/tipos', { method: 'POST', body: r });
-  toast(tipo ? 'Tipo salvo.' : 'Tipo criado.');
-  return true;
+// Edição na ficha da franquia.
+async function acaoCampanha(alvo) {
+  const f = fq.dados.franquias.find((x) => x.id === fq.sel);
+  const base = `/franquias/${f.id}/campanhas`;
+  const atuais = f.campanhas.atuais.map((x) => x.key).filter(Boolean);
+  if (alvo.dataset.cpAtual) {
+    const k = alvo.dataset.cpAtual;
+    // Vindo do n8n, o clique confirma o que está ligado e já aplica a mudança.
+    const novas = atuais.includes(k) ? atuais.filter((x) => x !== k) : [...atuais, k];
+    await apiCall(`${base}/atuais`, { method: 'PUT', body: { campanhas: novas } });
+    toast(novas.length ? `Rodando agora: ${novas.length} campanha(s).` : 'Nenhuma campanha rodando.');
+  } else if (alvo.dataset.cpAdicionar) {
+    const campanha = $('#cp-nova-campanha').value;
+    if (!campanha) { toast('Escolha a campanha.'); return; }
+    await apiCall(`${base}/futuras`, { method: 'POST', body: { campanha, previsto_para: $('#cp-nova-data').value || null } });
+    toast('Próxima campanha adicionada.');
+  } else if (alvo.dataset.cpComecar) {
+    await apiCall(`${base}/futuras/${alvo.dataset.cpComecar}/comecar`, { method: 'POST', body: { manter: atuais } });
+    toast('Campanha passou para Rodando agora.');
+  } else if (alvo.dataset.cpRemover) {
+    await apiCall(`${base}/futuras/${alvo.dataset.cpRemover}`, { method: 'DELETE' });
+    toast('Próxima campanha removida.');
+  } else if (alvo.dataset.cpObs) {
+    await apiCall(`${base}/observacoes`, { method: 'PUT', body: { texto: $('#cp-obs').value } });
+    toast('Observações salvas.');
+  } else return;
+  await renderFranquias();
 }
 
-async function importarCampanhaN8n(chave) {
-  const r = await openModal({ title: `Trazer "${chave}" do n8n para o CRM?`, fields: [], confirmLabel: 'Trazer' });
-  if (!r) return false;
-  await apiCall('/campanhas/importar-n8n', { method: 'POST', body: { chave } });
-  toast('Campanha trazida do n8n. Agora dá para editar.');
-  return true;
-}
+document.addEventListener('click', (e) => {
+  const alvo = e.target.closest('#fq-campanhas [data-cp-atual], #fq-campanhas [data-cp-adicionar], #fq-campanhas [data-cp-comecar], #fq-campanhas [data-cp-remover], #fq-campanhas [data-cp-obs]');
+  if (alvo) acaoCampanha(alvo).catch((err) => toast(err.message));
+});
+document.addEventListener('change', (e) => {
+  const data = e.target.closest('#fq-campanhas [data-cp-futura-data]');
+  if (!data) return;
+  apiCall(`/franquias/${fq.sel}/campanhas/futuras/${data.dataset.cpFuturaData}`, { method: 'PATCH', body: { previsto_para: data.value || null } })
+    .then(() => { toast('Data prevista salva.'); return renderFranquias(); })
+    .catch((err) => toast(err.message));
+});
+
+// Aba Campanhas: o que roda e o que vem, no conjunto das franquias.
+const CP_FILTROS = [
+  ['todas', 'Todas', () => true],
+  ['sem_atual', 'Nada rodando', (f) => !f.campanhas.atuais.length],
+  ['sem_proxima', 'Sem próxima', (f) => !f.campanhas.futuras.length],
+  ['com_obs', 'Com observação', (f) => Boolean(f.campanhas.observacoes)]
+];
 
 async function renderCampanhas() {
-  const d = cp.dados = await apiCall('/campanhas');
-  const nomeDe = new Map(d.franquias.map((f) => [f.id, f.nome]));
-  const noAr = d.campanhas.filter((c) => c.situacao === 'no_ar');
-  const unidadesNoAr = new Set(noAr.flatMap((c) => c.unidades));
+  const d = fq.dados = await apiCall('/franquias');
+  const lista = d.franquias;
+  $('#cp-notice').hidden = d.campanhas_prontas;
+  $('#cp-notice').innerHTML = d.campanhas_prontas ? '' : '<div class="sb-notice" role="status">Falta aplicar a migration 20261203000002_campanhas.sql no Supabase. Até lá, "rodando agora" vem só do n8n e não dá para planejar.</div>';
+  const emOperacao = lista.filter((f) => f.fase === 'operacao');
   $('#cp-kpis').innerHTML = [
-    statCard({ label: 'No ar', value: num(noAr.length), tom: 'accent' }),
-    statCard({ label: 'Planejadas', value: num(d.campanhas.filter((c) => c.situacao === 'planejada').length), tom: 'attention' }),
-    statCard({ label: 'Franquias com campanha no ar', value: `${num(unidadesNoAr.size)} de ${num(d.franquias.length)}` }),
-    statCard({ label: 'Só no n8n, fora do CRM', value: num(d.detectadas_n8n.length) })
+    statCard({ label: 'Com campanha rodando', value: `${num(lista.filter((f) => f.campanhas.atuais.length).length)} de ${num(lista.length)}`, tom: 'accent' }),
+    statCard({ label: 'Em operação sem campanha', value: num(emOperacao.filter((f) => !f.campanhas.atuais.length).length), tom: 'attention' }),
+    statCard({ label: 'Com próxima planejada', value: num(lista.filter((f) => f.campanhas.futuras.length).length) }),
+    statCard({ label: 'Com observação', value: num(lista.filter((f) => f.campanhas.observacoes).length) })
   ].join('');
-  $('#cp-notice').hidden = d.tabelas_prontas;
-  $('#cp-notice').innerHTML = d.tabelas_prontas ? '' : '<div class="sb-notice" role="status">Falta aplicar a migration 20261203000002_campanhas.sql no Supabase para criar e editar campanhas.</div>';
-  const selTipo = $('#cp-tipo');
-  selTipo.innerHTML = `<option value="">Todo tipo</option>${d.tipos.map((t) => `<option value="${t.id}"${String(t.id) === cp.tipo ? ' selected' : ''}>${esc(t.nome)}${t.ativo ? '' : ' (arquivado)'}</option>`).join('')}`;
 
-  const termo = cp.busca.toLowerCase();
-  const vis = d.campanhas.filter((c) => (!cp.tipo || String(c.tipo_id) === cp.tipo) &&
-    (!termo || c.nome.toLowerCase().includes(termo) || (c.descricao ?? '').toLowerCase().includes(termo) ||
-      c.unidades.some((u) => (nomeDe.get(u) ?? '').toLowerCase().includes(termo))));
-  $('#cp-board').innerHTML = d.situacoes.map((s) => {
-    const lista = vis.filter((c) => c.situacao === s.key);
-    const cards = lista.map((c) => {
-      const nomes = c.unidades.map((u) => nomeDe.get(u)).filter(Boolean);
-      const unid = nomes.length ? `${nomes.length} franquia${nomes.length > 1 ? 's' : ''}: ${nomes.slice(0, 6).join(', ')}${nomes.length > 6 ? '…' : ''}` : 'nenhuma franquia escolhida';
-      return `<article class="cp-card">
-        <h4>${esc(c.nome)}</h4>
-        <div class="meta">${esc([c.tipo_nome === c.nome ? '' : c.tipo_nome ?? 'sem tipo', periodoTexto(c), c.n8n_chave ? 'veio do n8n' : ''].filter(Boolean).join(' · '))}</div>
-        ${c.descricao ? `<p class="desc">${esc(c.descricao)}</p>` : ''}
-        <div class="unid">${esc(unid)}</div>
-        <div class="acoes">
-          <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-cp-editar="${c.id}">Editar</button>
-          <select class="sb-field" data-cp-situacao="${c.id}" aria-label="Mudar situação de ${esc(c.nome)}">${d.situacoes.map((x) => `<option value="${x.key}"${x.key === c.situacao ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select>
-          <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-cp-apagar="${c.id}">Apagar</button>
-        </div></article>`;
-    }).join('') || `<p class="cp-vazio">${s.key === 'planejada' ? 'Nenhuma planejada. Use Nova campanha.' : 'Nenhuma.'}</p>`;
-    return `<section class="cp-col cp-col--${s.key}"><div class="cp-col__cab">${esc(s.label)}<span class="n">${lista.length}</span></div>${cards}</section>`;
+  const nomes = (l) => l.map((f) => f.nome).join(', ');
+  $('#cp-catalogo').innerHTML = d.catalogo.map((k) => {
+    const rodando = lista.filter((f) => f.campanhas.atuais.some((x) => x.key === k.key));
+    const proxima = lista.filter((f) => f.campanhas.futuras.some((x) => x.key === k.key));
+    return `<article class="cp-card"><h4>${esc(k.nome)}</h4><p>${esc(k.descricao)}</p>
+      <div class="uso">Rodando em <b>${rodando.length}</b>${rodando.length ? `: ${esc(nomes(rodando))}` : ''}</div>
+      <div class="uso">Próxima em <b>${proxima.length}</b>${proxima.length ? `: ${esc(nomes(proxima))}` : ''}</div></article>`;
   }).join('');
 
-  $('#cp-n8n-bloco').hidden = !d.detectadas_n8n.length;
-  $('#cp-n8n').innerHTML = d.detectadas_n8n.map((x) => `<article class="cp-card">
-      <h4>${esc(x.nome)}</h4>
-      <div class="meta">fluxos "CAMPANHA ${esc(x.chave)} - SIGLA" · criados em ${dma(x.criada)}, mudaram em ${dma(x.atualizada)}</div>
-      <div class="unid">${x.ligadas.length ? `Ligada em ${x.ligadas.length}: ${esc(x.ligadas.map((u) => u.nome).join(', '))}` : 'Desligada em todas'}${x.desligadas.length && x.ligadas.length ? ` · desligada em ${x.desligadas.length}` : ''}</div>
-      <div class="acoes"><button type="button" class="sb-btn sb-btn--sm" data-cp-importar="${esc(x.chave)}">Trazer para o CRM</button></div>
-    </article>`).join('');
-
-  const usos = (id) => d.campanhas.filter((c) => c.tipo_id === id).length;
-  $('#cp-tipos').innerHTML = `<thead><tr><th>Tipo</th><th>Para que serve</th><th>Campanhas</th><th>Situação</th><th></th></tr></thead><tbody>${
-    d.tipos.map((t) => `<tr><td><b>${esc(t.nome)}</b></td><td>${esc(t.descricao)}</td><td>${usos(t.id)}</td><td>${t.ativo ? 'Ativo' : 'Arquivado'}</td>
-      <td><button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-cp-tipo="${t.id}">Editar</button></td></tr>`).join('')
-    || '<tr><td colspan="5" class="meta">Nenhum tipo ainda. Use Novo tipo.</td></tr>'}</tbody>`;
+  $('#cp-filtros').innerHTML = CP_FILTROS.map(([id, texto, fn]) =>
+    `<button type="button" class="fq-filtro" data-cp-filtro="${id}" aria-pressed="${cp.filtro === id}">${esc(texto)}<span class="n">${lista.filter(fn).length}</span></button>`).join('');
+  desenharTabelaCampanhas();
 }
 
-// Cliques de campanha, na aba Campanhas e na ficha da franquia.
-document.addEventListener('click', async (e) => {
-  const alvo = e.target.closest('[data-cp-editar], [data-cp-nova-para], [data-cp-importar], [data-cp-apagar], [data-cp-tipo], [data-multi]');
-  if (!alvo) return;
-  if (alvo.dataset.multi) {
-    alvo.closest('fieldset').querySelectorAll('input[type=checkbox]').forEach((i) => { i.checked = alvo.dataset.multi === 'todas'; });
-    return;
-  }
-  try {
-    let mudou = false;
-    if (alvo.dataset.cpEditar) mudou = await editorCampanha({ id: Number(alvo.dataset.cpEditar) });
-    else if (alvo.dataset.cpNovaPara) mudou = await editorCampanha({ unidades: [Number(alvo.dataset.cpNovaPara)] });
-    else if (alvo.dataset.cpImportar) mudou = await importarCampanhaN8n(alvo.dataset.cpImportar);
-    else if (alvo.dataset.cpTipo) mudou = await editorTipo(cp.dados.tipos.find((t) => t.id === Number(alvo.dataset.cpTipo)));
-    else if (alvo.dataset.cpApagar) {
-      const c = cp.dados.campanhas.find((x) => x.id === Number(alvo.dataset.cpApagar));
-      if (await openModal({ title: `Apagar "${c.nome}"?`, fields: [], confirmLabel: 'Apagar' })) {
-        await apiCall(`/campanhas/${c.id}`, { method: 'DELETE' });
-        toast('Campanha apagada.');
-        mudou = true;
-      }
-    }
-    if (mudou) await refresh();
-  } catch (err) { toast(err.message); }
+function desenharTabelaCampanhas() {
+  const d = fq.dados;
+  const fn = CP_FILTROS.find((x) => x[0] === cp.filtro)[2];
+  const termo = cp.busca.toLowerCase();
+  const vis = d.franquias.filter((f) => fn(f) && (!termo || f.nome.toLowerCase().includes(termo) || (f.sigla ?? '').toLowerCase().includes(termo)));
+  const linhas = vis.map((f) => {
+    const c = f.campanhas;
+    const agora = c.atuais.length
+      ? `${esc(c.atuais.map((x) => x.nome).join(', '))}${c.fonte_atual === 'n8n' ? '<span class="cp-n8n-tag">pelo n8n</span>' : ''}`
+      : '<span class="meta">nada</span>';
+    const prox = c.futuras.length
+      ? esc(c.futuras.map((x) => `${x.nome}${x.previsto_para ? ` (${dataCurta(x.previsto_para)})` : ''}`).join(', '))
+      : '<span class="meta">nenhuma</span>';
+    return `<tr data-cp-franquia="${f.id}"><td><b>${esc(f.nome)}</b>${f.sigla ? `<span class="fq-sigla">${esc(f.sigla)}</span>` : ''}</td><td>${agora}</td><td>${prox}</td><td class="obs">${esc(c.observacoes)}</td></tr>`;
+  }).join('');
+  $('#cp-tabela').innerHTML = `<thead><tr><th>Franquia</th><th>Rodando agora</th><th>Próximas</th><th>Observações</th></tr></thead><tbody>${
+    linhas || '<tr><td colspan="4" class="meta">Nenhuma franquia com esse filtro.</td></tr>'}</tbody>`;
+}
+
+$('#cp-filtros').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cp-filtro]');
+  if (!b) return;
+  cp.filtro = b.dataset.cpFiltro;
+  $$('#cp-filtros [data-cp-filtro]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  desenharTabelaCampanhas();
 });
-// O tipo escolhido sugere o nome, se ainda estiver vazio.
-document.addEventListener('change', async (e) => {
-  if (e.target.matches('#modal-body select[name=tipo_id]')) {
-    const nome = $('#modal-body input[name=nome]');
-    if (nome && !nome.value.trim() && e.target.value) nome.value = e.target.selectedOptions[0].textContent;
-    return;
-  }
-  const sel = e.target.closest('[data-cp-situacao]');
-  if (!sel) return;
-  try {
-    await apiCall(`/campanhas/${sel.dataset.cpSituacao}`, { method: 'PATCH', body: { situacao: sel.value } });
-    toast(`Agora: ${SITUACAO_TEXTO[sel.value].toLowerCase()}.`);
-    await renderCampanhas();
-  } catch (err) { toast(err.message); }
+$('#cp-busca').addEventListener('input', debounce((e) => { cp.busca = e.target.value.trim(); desenharTabelaCampanhas(); }, 150));
+// Clicar numa franquia abre a ficha dela, já na parte de campanhas.
+$('#cp-tabela').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr[data-cp-franquia]');
+  if (!tr) return;
+  fq.sel = Number(tr.dataset.cpFranquia);
+  switchView('franquias');
+  setTimeout(() => $('#fq-campanhas')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 500);
 });
-$('#cp-nova').addEventListener('click', () => editorCampanha().then((ok) => ok && renderCampanhas()).catch((err) => toast(err.message)));
-$('#cp-novo-tipo').addEventListener('click', () => editorTipo().then((ok) => ok && renderCampanhas()).catch((err) => toast(err.message)));
-$('#cp-busca').addEventListener('input', debounce((e) => { cp.busca = e.target.value.trim(); renderCampanhas().catch((err) => toast(err.message)); }, 200));
-$('#cp-tipo').addEventListener('change', (e) => { cp.tipo = e.target.value; renderCampanhas().catch((err) => toast(err.message)); });
 
 /* ---------------------------------- setup --------------------------------- */
 

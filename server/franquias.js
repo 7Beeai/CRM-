@@ -4,7 +4,7 @@
  * Junta, por franquia da esteira, o que hoje está espalhado:
  *   acessos     marcação do CS > tarefa da esteira > formulário de onboarding > dedução pelo n8n
  *   agentes     fluxos ligados no n8n de produção (cobrança, relacionamento, vendas, motor, resgate)
- *   campanhas   cadastradas no CRM (campanhas.js) + as que só existem como fluxo no n8n
+ *   campanhas   rodando agora, próximas e observações (campanhas.js); sem marcação, vale o n8n
  *   atendimento mensagens do grupo registradas pelo agente nos últimos 7 dias
  *
  * Dedução ("provável"): se a unidade já tem o agente de cobrança ligado no n8n,
@@ -15,7 +15,7 @@
 import { all, one, run, log } from './db.js';
 import { acharUnidade, normalizar, ultimosAcessos } from './formulario.js';
 import * as n8n from './n8n.js';
-import { campanhasPorUnidade, chavesImportadas, tabelasProntas as campanhasProntas } from './campanhas.js';
+import { porFranquia as campanhasPorFranquia, CATALOGO, tabelasProntas as campanhasProntas } from './campanhas.js';
 
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 
@@ -129,11 +129,9 @@ export async function carteira({ situacao = '' } = {}) {
     situacao ? [situacao] : []
   );
   const ids = rows.map((r) => r.id);
-  const [tarefas, manuais, campanhas, importadas, formulario, leituraN8n] = await Promise.all([
+  const [tarefas, manuais, formulario, leituraN8n] = await Promise.all([
     ids.length ? all(`SELECT * FROM onboarding_tasks WHERE onboarding_id = ANY(?)`, [ids]) : [],
     prontas && ids.length ? all(`SELECT * FROM franquia_acessos WHERE onboarding_id = ANY(?)`, [ids]) : [],
-    campanhasPorUnidade(ids),
-    chavesImportadas(),
     ultimosAcessos(),
     n8n.ultimaLeitura()
   ]);
@@ -156,9 +154,6 @@ export async function carteira({ situacao = '' } = {}) {
     const manual = Object.fromEntries(manuais.filter((m) => m.onboarding_id === o.id).map((m) => [m.item, m]));
     const minhas = tarefas.filter((t) => t.onboarding_id === o.id);
     const acessos = ACESSOS.map((item) => ({ key: item.key, ...resolverAcesso(item, { manual, tarefas: minhas, form, opera }) }));
-    // Do n8n, só as campanhas que ainda não foram trazidas para o CRM.
-    const doN8n = (n?.campanhas ?? []).filter((c) => !importadas.has(n8n.chaveDaCampanha(c)))
-      .map((c) => ({ ...c, momento: c.ligada ? 'atual' : 'passada' }));
     const at = o.whatsapp_group_id ? atendimento.get(o.whatsapp_group_id) : null;
     return {
       id: o.id,
@@ -172,11 +167,14 @@ export async function carteira({ situacao = '' } = {}) {
       no_n8n: Boolean(n),
       acessos,
       agentes: n ? Object.fromEntries(n8n.AGENTES.map((a) => [a.key, Boolean(n.agentes[a.key])])) : null,
-      campanhas: [...(campanhas.get(o.id) ?? []), ...doN8n],
+      campanhas_n8n: n?.campanhas ?? [],
       atendimento: at ?? null,
       tem_grupo: Boolean(o.whatsapp_group_id)
     };
   });
+
+  const campanhas = await campanhasPorFranquia(ids, (id) => franquias.find((f) => f.id === id)?.campanhas_n8n ?? []);
+  for (const f of franquias) f.campanhas = campanhas.get(f.id);
 
   // Unidades que estão no n8n ou no formulário mas não na esteira, sem repetir nomes.
   const fora = new Map();
@@ -196,6 +194,7 @@ export async function carteira({ situacao = '' } = {}) {
     dias_atendimento: DIAS_ATENDIMENTO,
     tabelas_prontas: prontas,
     campanhas_prontas: await campanhasProntas(),
+    catalogo: CATALOGO,
     fontes: {
       formulario: { lido_em: formulario?.lido_em ?? null, fora_do_crm: nomesForm.filter((n) => !usadosForm.has(n)) },
       n8n: { configurado: n8n.configurado, lido_em: leituraN8n?.lido_em ?? null, fora_do_crm: nomesN8n.filter((n) => !usadosN8n.has(n)) }

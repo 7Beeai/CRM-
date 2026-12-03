@@ -166,27 +166,25 @@ const server = createServer(async (req, res) => {
         const leitura = await n8n.atualizar().catch((err) => ({ erro: err.message }));
         return send(res, 200, { n8n: leitura?.erro ? { erro: leitura.erro } : { lido_em: leitura?.lido_em ?? null }, formulario: 'lendo' });
       }
+      // Campanhas da franquia: rodando agora, próximas e observações.
+      const camp = pathname.match(/^\/api\/franquias\/(\d+)\/campanhas\/(atuais|observacoes|futuras)(?:\/(\d+)(\/comecar)?)?$/);
+      if (camp) {
+        const [, rawId, parte, item, comecar] = camp;
+        const id = Number(rawId);
+        const actor = req.usuario?.nome ?? CS_PADRAO;
+        const body = req.method === 'DELETE' ? {} : await lerCorpo(req);
+        if (parte === 'atuais' && req.method === 'PUT') return send(res, 200, await campanhas.definirAtuais(id, { campanhas: body.campanhas ?? [], actor }));
+        if (parte === 'observacoes' && req.method === 'PUT') return send(res, 200, await campanhas.salvarObservacoes(id, { texto: body.texto ?? '', actor }));
+        if (parte === 'futuras' && !item && req.method === 'POST') return send(res, 201, await campanhas.adicionarFutura(id, { ...body, actor }));
+        if (parte === 'futuras' && item && comecar && req.method === 'POST') return send(res, 200, await campanhas.comecar(id, Number(item), { manter: body.manter ?? [], actor }));
+        if (parte === 'futuras' && item && !comecar && req.method === 'PATCH') return send(res, 200, await campanhas.editarFutura(id, Number(item), { ...body, actor }));
+        if (parte === 'futuras' && item && !comecar && req.method === 'DELETE') return send(res, 200, await campanhas.removerFutura(id, Number(item), { actor }));
+      }
       const acesso = pathname.match(/^\/api\/franquias\/(\d+)\/acessos\/([a-z_]+)$/);
       if (acesso && req.method === 'PUT') {
         const body = await lerCorpo(req);
         return send(res, 200, await franquias.marcarAcesso(Number(acesso[1]), acesso[2], { ...body, actor: body.actor ?? CS_PADRAO }));
       }
-      return send(res, 404, { error: 'Rota não encontrada.' });
-    }
-    // Campanhas: catálogo de tipos, campanhas por unidade e as detectadas no n8n.
-    if (pathname.startsWith('/api/campanhas')) {
-      const actor = req.usuario?.nome ?? CS_PADRAO;
-      if (pathname === '/api/campanhas' && req.method === 'GET') return send(res, 200, await campanhas.listar());
-      if (pathname === '/api/campanhas' && req.method === 'POST') return send(res, 201, await campanhas.criar({ ...(await lerCorpo(req)), actor }));
-      if (pathname === '/api/campanhas/tipos' && req.method === 'POST') return send(res, 201, await campanhas.criarTipo(await lerCorpo(req)));
-      if (pathname === '/api/campanhas/importar-n8n' && req.method === 'POST') {
-        return send(res, 201, await campanhas.importarDoN8n(String((await lerCorpo(req)).chave ?? ''), { actor }));
-      }
-      const tipo = pathname.match(/^\/api\/campanhas\/tipos\/(\d+)$/);
-      if (tipo && req.method === 'PATCH') return send(res, 200, await campanhas.editarTipo(Number(tipo[1]), await lerCorpo(req)));
-      const camp = pathname.match(/^\/api\/campanhas\/(\d+)$/);
-      if (camp && req.method === 'PATCH') return send(res, 200, await campanhas.editar(Number(camp[1]), { ...(await lerCorpo(req)), actor }));
-      if (camp && req.method === 'DELETE') return send(res, 200, await campanhas.apagar(Number(camp[1]), { actor }));
       return send(res, 404, { error: 'Rota não encontrada.' });
     }
     if (pathname === '/api/onboarding/stats' && req.method === 'GET') return send(res, 200, await onb.onboardingStats(q));
