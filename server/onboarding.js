@@ -43,6 +43,15 @@ const PARADO_DIAS = Number(process.env.CRM_ONBOARDING_ALERTA_DIAS ?? 7);
 // Fora de transação as consultas vão direto no pool; dentro, recebem o `t` do tx().
 const db = { all, one, run };
 
+// Quem avisa quando um card avança (esteira-mensagens.js manda a mensagem da etapa).
+// Registrado no index.js para não criar import circular.
+let avisarAvanco = null;
+export function aoAvancarEtapa(fn) { avisarAvanco = fn; }
+async function avancou(depois, antesStage, opcoes = {}) {
+  if (!avisarAvanco || STAGE_KEYS.indexOf(depois.stage) <= STAGE_KEYS.indexOf(antesStage)) return null;
+  return avisarAvanco(depois, depois.stage, opcoes);
+}
+
 /* ------------------------------ prazo do onboarding ---------------------------
    Meta do bônus de agilidade do CS: todas as tarefas concluídas em até 5 dias,
    contados do início do onboarding até a conclusão.
@@ -359,7 +368,12 @@ export async function updateOnboarding(id, patch = {}) {
   return getOnboarding(id);
 }
 
-export async function moveStage(id, stage, { actor = 'sistema', forcar = false } = {}) {
+/**
+ * Move o card. Avançando, a mensagem da nova etapa vai para o grupo da franquia
+ * (se o envio estiver ligado). `enviar: false` move sem mandar; `texto` troca o
+ * texto padrão só desta vez. Importações (`forcar` ou `silencioso`) não mandam nem registram mensagem.
+ */
+export async function moveStage(id, stage, { actor = 'sistema', forcar = false, enviar = true, texto = null, origem: quem = 'crm', silencioso = false } = {}) {
   const atual = await getOnboarding(id);
   if (!STAGE_KEYS.includes(stage)) throw bad('Etapa inválida.');
   if (stage === atual.stage) return atual;
@@ -407,7 +421,9 @@ export async function moveStage(id, stage, { actor = 'sistema', forcar = false }
     const pulou = etapaFinal !== stage ? ` (pulou ${STAGES.find((s) => s.key === stage).label}, já feito)` : '';
     await log('onboarding_etapa', `${atual.franchise_name} → ${rotulo}${pulou}`, { onboardingId: id, actor, t });
   });
-  return getOnboarding(id);
+  const depois = await getOnboarding(id);
+  const mensagem = forcar || silencioso ? null : await avancou(depois, atual.stage, { origem: quem, actor, enviar, texto });
+  return mensagem ? { ...depois, mensagem } : depois;
 }
 
 /**
@@ -441,11 +457,12 @@ export async function setTask(id, taskKey, patch = {}) {
   }
 
   const status = patch.status ?? task.status;
+  const actor = patch.actor ?? 'sistema';
   await tx(async (t) => {
     await t.run(`UPDATE onboarding_tasks SET status = ?, note = ?, done_at = ?, updated_at = ? WHERE id = ?`,
       [status, patch.note ?? task.note, status === 'feito' ? (task.done_at ?? now()) : null, now(), task.id]);
 
-    await log('onboarding_tarefa', `${task.title}: ${status}`, { onboardingId: id, actor: patch.actor ?? 'sistema', t });
+    await log('onboarding_tarefa', `${task.title}: ${status}`, { onboardingId: id, actor, t });
 
     // A etapa do card passa a ser a primeira coluna que ainda falta. Com todas as
     // colunas feitas, só conclui se o CTN (tarefa sem coluna) também estiver feito.
@@ -460,7 +477,35 @@ export async function setTask(id, taskKey, patch = {}) {
         [novaEtapa, now(), novaEtapa === 'concluido' ? now() : null, now(), id]);
     }
   });
-  return getOnboarding(id);
+  // Marcar a tarefa pode fazer o card avançar: aí a mensagem da nova etapa vai para o grupo.
+  const depois = await getOnboarding(id);
+  const mensagem = await avancou(depois, atual.stage, { origem: patch.origem ?? 'crm', actor, enviar: patch.enviar !== false });
+  return mensagem ? { ...depois, mensagem } : depois;
+}
+
+/**
+ * O agente identificou no grupo que a franquia concluiu uma tarefa da esteira
+ * (ex.: "a BM está criada"). Marca a tarefa como feita com a evidência; se o
+ * card avançar, a mensagem da próxima etapa vai para o grupo.
+ */
+export async function etapaConcluidaPeloAgente({ group_id, task_key, evidencia = '', agente = 'agente-cdt' } = {}) {
+  const grupo = String(group_id ?? '').trim();
+  if (!grupo) throw bad('Informe o group_id.');
+  const o = await one(`SELECT id FROM onboardings WHERE whatsapp_group_id = ?`, [grupo]);
+  if (!o) throw Object.assign(new Error('Nenhuma franquia na esteira com esse grupo.'), { status: 404 });
+  const atual = await getOnboarding(o.id);
+  const task = atual.tasks.find((t) => t.task_key === task_key);
+  if (!task) throw bad(`Tarefa desconhecida. Use: ${atual.tasks.map((t) => t.task_key).join(', ')}.`);
+  if (atual.situacao !== 'ativo') return { ok: true, ignorado: `franquia ${atual.situacao}`, onboarding: atual };
+  if (task.status === 'feito') return { ok: true, ja_estava_feito: true, onboarding: atual };
+  const trecho = String(evidencia).trim().slice(0, 300);
+  const depois = await setTask(o.id, task_key, {
+    status: 'feito',
+    note: `Identificado pelo agente no grupo${trecho ? `: "${trecho}"` : ''}.`,
+    actor: agente,
+    origem: 'agente'
+  });
+  return { ok: true, avancou: depois.stage !== atual.stage, etapa: depois.stage, mensagem: depois.mensagem ?? null, onboarding: depois };
 }
 
 export async function deleteOnboarding(id) {

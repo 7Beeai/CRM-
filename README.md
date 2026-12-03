@@ -63,6 +63,11 @@ que aparece como selo no card e é exigida para concluir. Dá para arrastar o ca
 marcar as tarefas no detalhe, que as duas coisas se mantêm em acordo. Franquias
 paradas há muitos dias ou com tarefa travada ficam sinalizadas.
 
+Quando o card avança, movido pelo CS ou pelo agente (que percebe no grupo que
+a franquia concluiu uma etapa), a franquia recebe no grupo a mensagem padrão da
+próxima etapa. Os textos e a chave de envio ficam em **Mensagens da esteira**;
+o envio começa desligado. Detalhes em [`docs/ONBOARDING.md`](docs/ONBOARDING.md).
+
 A esteira acompanha a meta de agilidade do CS: onboarding completo em até 5
 dias. Cada card mostra quanto falta ou se estourou, e as concluídas ganham o
 selo **No prazo** ou **Fora do prazo**. O indicador do topo mostra a porcentagem

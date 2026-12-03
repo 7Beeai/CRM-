@@ -342,3 +342,15 @@ As credenciais ficam em branco para escolher no n8n:
    **Webhook Evolution**.
 5. Rodar em `MODO = sugestao` por 2 a 3 semanas antes de trocar para
    `automatico`.
+
+## Etapa concluída: o agente avança a esteira (03/12/2026)
+
+A IA também avalia se a mensagem da franquia diz que uma tarefa pendente da
+implantação foi concluída. A saída ganhou `etapa_concluida` (a chave da
+tarefa), `evidencia_etapa` e `confianca_etapa`. O nó **Decidir** só aceita uma
+tarefa que está pendente no contexto e com `confianca_etapa` de pelo menos
+`CONFIANCA_ETAPA` (0,8); aí **Concluiu etapa?** chama **CRM: etapa concluída**
+(`POST /api/agent/etapa`, credencial "CRM 7Bee (token)"). O CRM marca a tarefa,
+avança o card e manda no grupo a mensagem da próxima etapa (se o envio estiver
+ligado em "Mensagens da esteira"). Para desligar só essa parte no fluxo:
+`AVANCAR_ESTEIRA: false` na configuração do nó **Ler mensagem**.

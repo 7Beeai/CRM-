@@ -167,6 +167,36 @@ sócios não são guardados.
 | `CRM_FORMULARIO_URL` | endereço `/exec` do Apps Script do onboarding | o do onboard.7bee.ai |
 | `CRM_FORMULARIO_INTERVALO_MIN` | minutos entre conferências (`0` desliga a automática) | `30` |
 
+## Mensagem automática a cada etapa
+
+Quando o card avança, a franquia recebe no grupo a mensagem padrão da nova
+etapa, com o que vem a seguir. Vale para os três jeitos de avançar:
+
+- **Você move o card** (arrastando ou pelo botão Avançar): antes de mover, o
+  CRM mostra a mensagem que vai sair. Dá para ajustar o texto só daquela vez
+  ou desmarcar "Enviar a mensagem no grupo".
+- **Você marca a tarefa** no detalhe da franquia e o card muda de coluna.
+- **O agente identifica no grupo** que a franquia concluiu uma tarefa (ex.:
+  "pronto, a BM está criada"). Ele chama `POST /api/agent/etapa`, o CRM marca
+  a tarefa com a frase da franquia como evidência, avança o card e manda a
+  mensagem da próxima etapa.
+
+Voltar o card, importar franquias do WhatsApp e o CTN feito sem mudar de coluna
+não mandam nada.
+
+O botão **Mensagens da esteira** tem a chave geral (envio automático ligado ou
+desligado, começa **desligado**) e o texto de cada etapa: Cadastro na OpenAI,
+Criação de BM no Facebook, Teste do agente de vendas e Concluído. `{franquia}`
+e `{contato}` são trocados pelo nome. Cada etapa pode ser desativada.
+
+A mensagem sai pelo número do Guilherme (a instância da Evolution do agente) e
+é registrada como envio do agente, para o fluxo do n8n não confundir com o
+Guilherme escrevendo. Tudo fica no histórico da franquia, inclusive o que não
+saiu e por quê (envio desligado, sem grupo, falha da Evolution). Se a Evolution
+falhar, o card muda de etapa mesmo assim.
+
+Aplique `supabase/migrations/20261203000003_esteira_mensagens.sql` no Supabase.
+
 ## API
 
 | Método e rota | O que faz |
@@ -175,7 +205,12 @@ sócios não são guardados.
 | `POST /api/onboarding` | cadastra uma franquia na esteira |
 | `GET /api/onboarding/:id` | detalhe com as tarefas |
 | `PATCH /api/onboarding/:id` | edita dados ou muda a situação |
-| `POST /api/onboarding/:id/stage` | move de etapa |
+| `POST /api/onboarding/:id/stage` | move de etapa; avançando, manda a mensagem da etapa (`enviar: false` não manda; `texto` troca o texto só desta vez) |
+| `GET /api/onboarding/:id/mensagem?stage=` | prévia da mensagem que sai ao mover para a etapa |
+| `GET /api/onboarding/:id/envios` | mensagens de etapa enviadas (ou não) para a franquia |
+| `GET /api/esteira/mensagens` | textos por etapa e a chave de envio |
+| `PUT /api/esteira/mensagens/:etapa` | salva o texto (`texto`, `ativo`) |
+| `PUT /api/esteira/envio` | liga ou desliga o envio (`ligado`) |
 | `PATCH /api/onboarding/:id/tasks/:tarefa` | muda o status de uma tarefa |
 | `GET /api/onboarding/:id/activities` | histórico da franquia |
 | `POST /api/onboarding/formulario/conferir` | confere agora no formulário de onboarding quem já fez o CTN |

@@ -2,10 +2,12 @@
  * Conexão com o WhatsApp do CS pela Evolution API.
  *
  * O número do Guilherme já está conectado numa instância da Evolution, a mesma
- * que o agente usa. O CRM só lê dessa instância: a lista de grupos (nome, data
- * de criação e tamanho) e, na importação, o link de convite de cada grupo.
- * Nenhuma mensagem é lida, e o CRM nunca desconecta a instância nem troca o
- * webhook dela, porque isso derrubaria o agente.
+ * que o agente usa. O CRM lê dessa instância a lista de grupos (nome, data de
+ * criação e tamanho) e, na importação, o link de convite de cada grupo.
+ * A única escrita é enviarTexto: a mensagem padrão da etapa quando o card de
+ * uma franquia avança na esteira (esteira-mensagens.js), e só com o envio
+ * ligado no CRM. Nenhuma mensagem é lida, e o CRM nunca desconecta a
+ * instância nem troca o webhook dela, porque isso derrubaria o agente.
  *
  * Configuração (variáveis de ambiente):
  *   EVOLUTION_URL       endereço da Evolution, ex.: https://evolution.7bee.top
@@ -64,6 +66,26 @@ async function evo(caminho, { timeout = 20000 } = {}) {
 }
 
 const inst = encodeURIComponent(INSTANCIA);
+
+/** Envia um texto num grupo (ou conversa). Devolve o id da mensagem na Evolution. */
+export async function enviarTexto(destino, texto) {
+  if (!configurado) throw bad('A Evolution não está configurada no servidor.', 503);
+  let resp;
+  try {
+    resp = await fetch(`${URL_BASE}/message/sendText/${inst}`, {
+      method: 'POST',
+      headers: { apikey: CHAVE, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ number: destino, text: texto }),
+      signal: AbortSignal.timeout(30000)
+    });
+  } catch (err) {
+    throw bad(err.name === 'TimeoutError' ? 'a Evolution demorou demais para enviar' : 'não consegui falar com a Evolution', 502);
+  }
+  if (resp.status === 401 || resp.status === 403) throw bad('A Evolution recusou a chave. Confira EVOLUTION_API_KEY.', 502);
+  if (!resp.ok) throw bad(`A Evolution respondeu com erro ${resp.status} ao enviar.`, 502);
+  const corpo = await resp.json().catch(() => ({}));
+  return corpo?.key?.id ?? null;
+}
 const soDigitos = (jid) => String(jid ?? '').split('@')[0].split(':')[0].replace(/\D/g, '');
 
 /* --------------------------------- grupos --------------------------------- */

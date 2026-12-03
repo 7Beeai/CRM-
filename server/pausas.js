@@ -48,7 +48,7 @@ export async function contextoDoGrupo(groupId) {
   const pausa = await pausaDoGrupo(g);
   if (!o) return { franquia: null, pausado: pausa.pausado, group_id: g };
   const pendentes = await all(
-    `SELECT title, status, note FROM onboarding_tasks WHERE onboarding_id = ? AND status <> 'feito' ORDER BY position`,
+    `SELECT task_key, title, status, note FROM onboarding_tasks WHERE onboarding_id = ? AND status <> 'feito' ORDER BY position`,
     [o.id]
   );
   return {
@@ -59,7 +59,7 @@ export async function contextoDoGrupo(groupId) {
     situacao: o.situacao,
     etapa: o.stage,
     etapa_label: STAGES.find((s) => s.key === o.stage)?.label ?? o.stage,
-    tarefas_pendentes: pendentes.map((t) => ({ tarefa: t.title, status: t.status, observacao: t.note })),
+    tarefas_pendentes: pendentes.map((t) => ({ task_key: t.task_key, tarefa: t.title, status: t.status, observacao: t.note })),
     inicio: o.started_at,
     concluida_em: o.concluded_at
   };

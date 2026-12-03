@@ -311,6 +311,15 @@ a.sb-btn:hover { color: var(--ink); }
 .cp-obs .rodape { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--ink-subtle); }
 @media (max-width: 520px) { .cp-futuras li { grid-template-columns: minmax(0, 1fr) auto; } }
 
+/* Mensagens automáticas da esteira */
+.col-msg { display: inline-flex; width: 16px; height: 16px; margin-left: 6px; color: var(--ink-subtle); vertical-align: -3px; }
+.col-msg svg { width: 16px; height: 16px; }
+.col-msg.is-on { color: var(--accent-text); }
+.onb-msg-estado { font: 600 11px/14px var(--font-mono); padding: 2px 6px; border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--ink-muted); margin-left: 6px; }
+#onb-mensagens.is-on .onb-msg-estado { background: var(--accent-soft); color: var(--accent-text); }
+.modal-nota { margin: 0; font-size: 13px; line-height: 19px; color: var(--ink-muted); }
+.modal-nota--honey { color: var(--honey-text); background: var(--honey-soft); padding: 8px 10px; border-radius: var(--radius-sm); }
+
 /* ---------------------------------- painel ---------------------------------- */
 
 .panel-grid {

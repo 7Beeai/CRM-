@@ -13,6 +13,10 @@ import * as formulario from './formulario.js';
 import * as franquias from './franquias.js';
 import * as n8n from './n8n.js';
 import * as campanhas from './campanhas.js';
+import * as esteira from './esteira-mensagens.js';
+
+// Card que avança na esteira manda no grupo a mensagem padrão da nova etapa.
+onb.aoAvancarEtapa(esteira.aoAvancar);
 
 // Com a Evolution configurada, a tela do WhatsApp lê da instância dela; sem ela, usa o QR code.
 const whats = evolution.configurado ? evolution : baileys;
@@ -124,12 +128,14 @@ const server = createServer(async (req, res) => {
         return send(res, 200, await pausas.retomar(body.group_id, { por: body.actor ?? CS_PADRAO }));
       }
       // Fluxo do agente (n8n): protegido pelo token.
-      const doFluxo = ['pausa', 'envio', 'mensagem-do-guilherme', 'contexto'];
+      const doFluxo = ['pausa', 'envio', 'mensagem-do-guilherme', 'contexto', 'etapa'];
       if (doFluxo.includes(acao) && !webhookAuthorized(req)) return send(res, 401, { error: 'Token inválido.' });
       if (acao === 'contexto' && req.method === 'GET') return send(res, 200, await pausas.contextoDoGrupo(q.group_id));
       if (acao === 'pausa' && req.method === 'GET') return send(res, 200, await pausas.pausaDoGrupo(q.group_id));
       if (acao === 'pausa' && req.method === 'POST') return send(res, 200, await pausas.pausar(await lerCorpo(req)));
       if (acao === 'envio' && req.method === 'POST') return send(res, 200, await pausas.registrarEnvio(await lerCorpo(req)));
+      // O agente identificou no grupo que a franquia concluiu uma tarefa da esteira.
+      if (acao === 'etapa' && req.method === 'POST') return send(res, 200, await onb.etapaConcluidaPeloAgente(await lerCorpo(req)));
       if (acao === 'mensagem-do-guilherme' && req.method === 'POST') return send(res, 200, await pausas.mensagemDoGuilherme(await lerCorpo(req)));
     }
 
@@ -187,6 +193,16 @@ const server = createServer(async (req, res) => {
       }
       return send(res, 404, { error: 'Rota não encontrada.' });
     }
+    // Mensagens automáticas da esteira: textos por etapa e chave geral de envio.
+    if (pathname === '/api/esteira/mensagens' && req.method === 'GET') return send(res, 200, await esteira.listar());
+    const msgEtapa = pathname.match(/^\/api\/esteira\/mensagens\/([a-z_]+)$/);
+    if (msgEtapa && req.method === 'PUT') {
+      const body = await lerCorpo(req);
+      return send(res, 200, await esteira.salvar(msgEtapa[1], { texto: body.texto, ativo: body.ativo !== false, actor: req.usuario?.nome ?? CS_PADRAO }));
+    }
+    if (pathname === '/api/esteira/envio' && req.method === 'PUT') {
+      return send(res, 200, await esteira.definirEnvio(Boolean((await lerCorpo(req)).ligado), { actor: req.usuario?.nome ?? CS_PADRAO }));
+    }
     if (pathname === '/api/onboarding/stats' && req.method === 'GET') return send(res, 200, await onb.onboardingStats(q));
 
     if (pathname === '/api/onboarding') {
@@ -225,15 +241,20 @@ const server = createServer(async (req, res) => {
       return send(res, 404, { error: 'Rota não encontrada.' });
     }
 
-    const onbMatch = pathname.match(/^\/api\/onboarding\/(\d+)(?:\/(stage|activities|tasks\/[a-z_]+))?$/);
+    const onbMatch = pathname.match(/^\/api\/onboarding\/(\d+)(?:\/(stage|activities|mensagem|envios|tasks\/[a-z_]+))?$/);
     if (onbMatch) {
       const id = Number(onbMatch[1]);
       const sub = onbMatch[2];
       if (sub === 'stage' && req.method === 'POST') {
         const body = await lerCorpo(req);
-        return send(res, 200, await onb.moveStage(id, body.stage, { actor: body.actor ?? CS_PADRAO }));
+        return send(res, 200, await onb.moveStage(id, body.stage, {
+          actor: body.actor ?? CS_PADRAO, enviar: body.enviar !== false, texto: body.texto ?? null
+        }));
       }
       if (sub === 'activities' && req.method === 'GET') return send(res, 200, await onb.onboardingActivities(id));
+      // Prévia da mensagem que sai ao mover o card para ?stage=, e o histórico de envios.
+      if (sub === 'mensagem' && req.method === 'GET') return send(res, 200, await esteira.previa(await onb.getOnboarding(id), q.stage));
+      if (sub === 'envios' && req.method === 'GET') return send(res, 200, await esteira.enviosDaFranquia(id));
       if (sub?.startsWith('tasks/') && req.method === 'PATCH') {
         return send(res, 200, await onb.setTask(id, sub.slice(6), await lerCorpo(req)));
       }

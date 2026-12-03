@@ -212,10 +212,11 @@ Rotas usadas pelo fluxo do n8n. Todas exigem o token (`x-crm-token`).
 
 | Método e rota | Para quê |
 | --- | --- |
-| `GET /api/agent/contexto?group_id=` | antes de responder: franquia, etapa, tarefas pendentes e se o grupo está pausado |
+| `GET /api/agent/contexto?group_id=` | antes de responder: franquia, etapa, tarefas pendentes (com `task_key`) e se o grupo está pausado |
 | `POST /api/agent/pausa` | a franquia percebeu que é robô: pausa o grupo, cria o alerta e avisa o webhook (`tipo: "agente_pausado"`) |
 | `GET /api/agent/pausa?group_id=` | o grupo está pausado? |
 | `POST /api/agent/envio` | registra o id de cada mensagem que o agente enviou |
+| `POST /api/agent/etapa` | a franquia disse no grupo que concluiu uma tarefa da implantação: `{group_id, task_key, evidencia}`. O CRM marca a tarefa, avança o card e manda a mensagem da próxima etapa. `task_key`: `openai`, `bm_facebook`, `ctn` ou `teste_agente` |
 | `POST /api/agent/mensagem-do-guilherme` | uma mensagem do número do Guilherme apareceu no grupo; se não foi o agente que enviou, a pausa acaba |
 
 A tela do CRM usa `GET /api/agent/pausas` e `POST /api/agent/pausas/retomar`.

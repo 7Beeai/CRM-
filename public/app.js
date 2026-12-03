@@ -129,6 +129,7 @@ async function openModal({ title, fields, confirmLabel = 'Salvar' }) {
         return `<fieldset class="full"><legend>${esc(f.label)}</legend><div class="fq-multi">${f.options.map((o) =>
           `<label><input type="checkbox" name="${f.name}" value="${esc(o.value)}"${marcados.has(String(o.value)) ? ' checked' : ''} />${esc(o.label)}</label>`).join('')}</div></fieldset>`;
       }
+      if (f.type === 'info') return `<p class="modal-nota${f.tom ? ` modal-nota--${f.tom}` : ''}">${esc(f.label)}</p>`;
       if (f.type === 'checkbox') {
         return `<label class="check">
           <input type="checkbox" name="${f.name}" ${f.value ? 'checked' : ''} />
@@ -144,7 +145,7 @@ async function openModal({ title, fields, confirmLabel = 'Salvar' }) {
       if (dialog.returnValue !== 'confirm') return resolve(null);
       const data = new FormData($('#modal-form'));
       const out = {};
-      for (const f of fields) {
+      for (const f of fields.filter((x) => x.type !== 'info')) {
         out[f.name] = f.type === 'checkbox' ? data.get(f.name) === 'on'
           : f.type === 'multi' ? data.getAll(f.name)
           : (data.get(f.name) ?? '');
@@ -676,10 +677,13 @@ function onbCard(o) {
 async function renderOnboarding() {
   await carregarEtapas();
   const params = comPeriodo(new URLSearchParams(Object.entries(onb.filtros).filter(([, v]) => v)));
-  const [lista, stats] = await Promise.all([
+  const [lista, stats, mensagens] = await Promise.all([
     apiCall(`/onboarding?${params}`),
-    apiCall(`/onboarding/stats?${comPeriodo()}`)
+    apiCall(`/onboarding/stats?${comPeriodo()}`),
+    apiCall('/esteira/mensagens').catch(() => null)
   ]);
+  onb.mensagens = mensagens;
+  atualizarBotaoMensagens();
 
   const totalAtivo = stats.em_andamento + stats.concluidos;
   const pz = stats.prazo;
@@ -718,7 +722,7 @@ async function renderOnboarding() {
     const cards = lista.filter((o) => o.stage === stage.key);
     return `
       <section class="col is-${esc(stage.tone ?? 'neutral')}" data-stage="${stage.key}">
-        <header class="col-head"><span class="dot"></span>${esc(stage.label)}
+        <header class="col-head"><span class="dot"></span>${esc(stage.label)}${iconeMensagem(stage.key)}
           <span class="count">${cards.length}</span></header>
         <div class="col-body">
           ${cards.length ? cards.map(onbCard).join('') : '<div class="col-empty">Arraste franquias para cá</div>'}
@@ -856,10 +860,12 @@ async function abrirOnboarding(id) {
     const check = e.target.closest('input[data-task]');
     if (!check) return;
     try {
-      await apiCall(`/onboarding/${id}/tasks/${check.dataset.task}`, {
+      const depoisDaTarefa = await apiCall(`/onboarding/${id}/tasks/${check.dataset.task}`, {
         method: 'PATCH',
         body: { status: check.checked ? 'feito' : 'pendente', actor: CS_PADRAO }
       });
+      const aviso = avisoDoEnvio(depoisDaTarefa.mensagem);
+      if (aviso) toast(aviso);
       await renderOnboarding();
       const atualizado = await apiCall(`/onboarding/${id}`);
       if (atualizado.stage === 'concluido') {
@@ -899,8 +905,7 @@ $('#onb-board').addEventListener('click', async (e) => {
   try {
     if (btn.dataset.onb === 'abrir') return abrirOnboarding(btn.dataset.id);
     const stage = btn.dataset.onb === 'reabrir' ? 'teste_agente' : btn.dataset.stage;
-    await apiCall(`/onboarding/${btn.dataset.id}/stage`, { method: 'POST', body: { stage, actor: CS_PADRAO } });
-    await renderOnboarding();
+    await moverCard(btn.dataset.id, stage);
   } catch (err) { toast(err.message); }
 });
 
@@ -933,10 +938,97 @@ $('#onb-board').addEventListener('drop', async (e) => {
   $$('.col').forEach((c) => c.classList.remove('is-over'));
   if (!id) return;
   try {
-    await apiCall(`/onboarding/${id}/stage`, { method: 'POST', body: { stage: col.dataset.stage, actor: CS_PADRAO } });
-    await renderOnboarding();
+    await moverCard(id, col.dataset.stage);
   } catch (err) { toast(err.message); }
 });
+
+/* ------------------------- mensagens automáticas da esteira ------------------------- */
+// Avançar o card manda no grupo da franquia a mensagem padrão da nova etapa.
+// Movendo à mão, o CS vê a mensagem antes e pode editar ou mover sem enviar.
+
+const STATUS_ENVIO = {
+  enviado: 'Mensagem enviada no grupo.',
+  desligado: 'Envio automático desligado: nenhuma mensagem saiu.',
+  sem_grupo: 'Franquia sem grupo de WhatsApp: nenhuma mensagem saiu.',
+  sem_texto: 'Essa etapa não tem mensagem ativa.',
+  nao_enviar: 'Movido sem enviar mensagem.',
+  sem_tabelas: 'Mensagens da esteira ainda não configuradas no banco.'
+};
+const avisoDoEnvio = (m) => (m ? (m.status === 'falhou' ? `A mensagem não saiu: ${m.erro}` : STATUS_ENVIO[m.status] ?? '') : '');
+
+function iconeMensagem(stage) {
+  const m = onb.mensagens?.mensagens?.find((x) => x.stage === stage);
+  if (!m?.ativo || !m.texto.trim()) return '';
+  const ligado = onb.mensagens.envio_ligado;
+  return ` <span class="col-msg${ligado ? ' is-on' : ''}" title="Ao entrar aqui, a franquia recebe a mensagem padrão desta etapa${ligado ? '' : ' (envio desligado)'}">${ICON.chat}</span>`;
+}
+
+function atualizarBotaoMensagens() {
+  const b = $('#onb-mensagens');
+  if (!b || !onb.mensagens) return;
+  b.querySelector('.estado').textContent = onb.mensagens.envio_ligado ? 'ligado' : 'desligado';
+  b.classList.toggle('is-on', onb.mensagens.envio_ligado);
+}
+
+async function moverCard(id, stage) {
+  const atual = await apiCall(`/onboarding/${id}`);
+  const etapas = onb.stages.map((s) => s.key);
+  const avanca = etapas.indexOf(stage) > etapas.indexOf(atual.stage);
+  let corpo = { stage, actor: CS_PADRAO };
+  if (avanca) {
+    const p = await apiCall(`/onboarding/${id}/mensagem?stage=${encodeURIComponent(stage)}`);
+    if (p.texto && p.ativo) {
+      const rotulo = onb.stages.find((s) => s.key === stage)?.label ?? stage;
+      const aviso = !p.envio_ligado ? 'O envio automático está desligado: o card muda de etapa e a mensagem não sai. Ligue em "Mensagens da esteira".'
+        : !p.tem_grupo ? 'Esta franquia não tem grupo de WhatsApp ligado no CRM: a mensagem não tem para onde ir.'
+        : !p.evolution_configurada ? 'A Evolution não está configurada no servidor: a mensagem não vai sair.'
+        : 'Ao mover, esta mensagem vai para o grupo da franquia. Pode ajustar o texto só para esta vez.';
+      const r = await openModal({
+        title: `${atual.franchise_name} → ${rotulo}`,
+        confirmLabel: 'Mover',
+        fields: [
+          { type: 'info', label: aviso, tom: p.envio_ligado && p.tem_grupo ? '' : 'honey' },
+          { name: 'texto', label: 'Mensagem para o grupo', type: 'textarea', value: p.texto },
+          { name: 'enviar', label: 'Enviar a mensagem no grupo', type: 'checkbox', value: p.envio_ligado && p.tem_grupo }
+        ]
+      });
+      if (!r) return;
+      corpo = { ...corpo, enviar: r.enviar, texto: r.texto.trim() !== p.texto.trim() ? r.texto : null };
+    }
+  }
+  const depois = await apiCall(`/onboarding/${id}/stage`, { method: 'POST', body: corpo });
+  const msg = avisoDoEnvio(depois.mensagem);
+  if (msg) toast(msg);
+  await renderOnboarding();
+}
+
+async function editarMensagensDaEsteira() {
+  const d = await apiCall('/esteira/mensagens');
+  if (!d.tabelas_prontas) throw new Error('Falta aplicar a migration 20261203000003_esteira_mensagens.sql no Supabase.');
+  const r = await openModal({
+    title: 'Mensagens da esteira',
+    confirmLabel: 'Salvar',
+    fields: [
+      { type: 'info', label: 'Quando o card avança (movido por você ou pelo agente), a franquia recebe no grupo a mensagem da nova etapa. {franquia} e {contato} são trocados pelo nome. Voltar o card não manda nada.' },
+      ...(d.evolution_configurada ? [] : [{ type: 'info', tom: 'honey', label: 'A Evolution não está configurada no servidor: mesmo ligado, nada sai.' }]),
+      { name: 'envio_ligado', label: 'Envio automático ligado', type: 'checkbox', value: d.envio_ligado },
+      ...d.mensagens.flatMap((m) => [
+        { name: `texto_${m.stage}`, label: `Ao entrar em "${m.label}"`, type: 'textarea', value: m.texto },
+        { name: `ativo_${m.stage}`, label: `Mandar a mensagem de "${m.label}"`, type: 'checkbox', value: m.ativo }
+      ])
+    ]
+  });
+  if (!r) return false;
+  for (const m of d.mensagens) {
+    const texto = r[`texto_${m.stage}`];
+    const ativo = r[`ativo_${m.stage}`];
+    if (texto !== m.texto || ativo !== m.ativo) await apiCall(`/esteira/mensagens/${m.stage}`, { method: 'PUT', body: { texto, ativo } });
+  }
+  if (r.envio_ligado !== d.envio_ligado) await apiCall('/esteira/envio', { method: 'PUT', body: { ligado: r.envio_ligado } });
+  toast(r.envio_ligado ? 'Mensagens salvas. Envio automático ligado.' : 'Mensagens salvas. Envio automático desligado.');
+  return true;
+}
+$('#onb-mensagens').addEventListener('click', () => editarMensagensDaEsteira().then((ok) => ok && renderOnboarding()).catch((err) => toast(err.message)));
 
 /* ------------------------------ conexão WhatsApp ----------------------------- */
 
@@ -1726,6 +1818,7 @@ for (const [sel, icone] of [
   ['#new-contact', ICON.plus],
   ['#new-onboarding', ICON.plus],
   ['#open-whats', ICON.chat],
+  ['#onb-mensagens', ICON.chat],
   ['#conferir-formulario', ICON.check],
   ['#user-chip', ICON.user],
   ['#period-btn', ICON.calendar]
