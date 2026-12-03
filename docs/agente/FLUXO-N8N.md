@@ -290,7 +290,8 @@ operador e identificadores da equipe e este repositório é público.
 
 Em 28/09/2026 foram criados dois fluxos desligados no n8n de produção da 7Bee.
 Eles nunca rodaram e foram apagados em 02/12/2026, para serem importados num n8n
-exclusivo de testes. Os arquivos JSON dos fluxos estão com o Victor, fora do Git.
+exclusivo de testes. Em 03/12/2026 os três fluxos (agente, alertas e varredura de
+pendências) foram importados, desligados, no n8n de testes (n8n.treino.7bee.ai).
 Os fluxos são:
 
 | Fluxo | O que faz |
