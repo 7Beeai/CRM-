@@ -124,6 +124,11 @@ async function openModal({ title, fields, confirmLabel = 'Salvar' }) {
           `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
         return `<label>${esc(f.label)}<select name="${f.name}">${opts}</select></label>`;
       }
+      if (f.type === 'multi') {
+        const marcados = new Set((f.value ?? []).map(String));
+        return `<fieldset class="full"><legend>${esc(f.label)}</legend><div class="fq-multi">${f.options.map((o) =>
+          `<label><input type="checkbox" name="${f.name}" value="${esc(o.value)}"${marcados.has(String(o.value)) ? ' checked' : ''} />${esc(o.label)}</label>`).join('')}</div></fieldset>`;
+      }
       if (f.type === 'checkbox') {
         return `<label class="check">
           <input type="checkbox" name="${f.name}" ${f.value ? 'checked' : ''} />
@@ -140,7 +145,9 @@ async function openModal({ title, fields, confirmLabel = 'Salvar' }) {
       const data = new FormData($('#modal-form'));
       const out = {};
       for (const f of fields) {
-        out[f.name] = f.type === 'checkbox' ? data.get(f.name) === 'on' : (data.get(f.name) ?? '');
+        out[f.name] = f.type === 'checkbox' ? data.get(f.name) === 'on'
+          : f.type === 'multi' ? data.getAll(f.name)
+          : (data.get(f.name) ?? '');
       }
       resolve(out);
     });
@@ -1208,11 +1215,278 @@ $('#whats-corpo').addEventListener('input', debounce((e) => {
   campo.setSelectionRange(campo.value.length, campo.value.length);
 }, 200));
 
+/* -------------------------------- franquias -------------------------------- */
+// Carteira: uma linha por franquia com acessos, agentes, campanha e atendimento.
+// Clicar abre a ficha ao lado (ou acima, no celular).
+
+const fq = { dados: null, filtro: 'todas', busca: '', sel: null };
+
+const ACESSO_TEXTO = { feito: 'feito', provavel: 'provável', pendente: 'pendente', nao_se_aplica: 'não se aplica' };
+const FONTE_TEXTO = { cs: 'marcado no CRM', esteira: 'tarefa da esteira', formulario: 'formulário de onboarding', n8n: 'deduzido: agente de cobrança ligado' };
+const FASE = {
+  operacao: { texto: 'Em operação', tom: 'accent' },
+  implantacao: { texto: 'Em implantação', tom: 'honey' },
+  pausado: { texto: 'Pausada', tom: 'plain' }
+};
+const dma = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}` : '');
+const quandoLido = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'nunca');
+const contar = (f, status) => f.acessos.filter((a) => a.status === status).length;
+const campanhaAtual = (f) => f.campanhas.find((c) => c.momento === 'atual');
+const pendentesAbertas = (f) => f.atendimento?.pendentes.length ?? 0;
+const classeAcesso = (a) => (a.status === 'nao_se_aplica' ? '' : a.bloqueado ? 'bloqueado' : a.status);
+
+const FQ_FILTROS = [
+  ['todas', 'Todas', () => true],
+  ['implantacao', 'Em implantação', (f) => f.fase === 'implantacao'],
+  ['pendentes', 'Com acesso pendente', (f) => contar(f, 'pendente') > 0],
+  ['atendimento', 'Com mensagem esperando', (f) => pendentesAbertas(f) > 0],
+  ['campanha', 'Com campanha agora', (f) => Boolean(campanhaAtual(f))],
+  ['sem_campanha', 'Sem próxima campanha', (f) => f.fase === 'operacao' && !f.campanhas.some((c) => c.momento === 'futura')]
+];
+
+async function renderFranquias() {
+  fq.dados = await apiCall('/franquias');
+  const d = fq.dados;
+  const lista = d.franquias;
+  const esperando = lista.reduce((n, f) => n + pendentesAbertas(f), 0);
+  const maisAntiga = Math.max(0, ...lista.map((f) => f.atendimento?.maior_espera_horas ?? 0));
+  $('#fq-kpis').innerHTML = [
+    statCard({ label: 'Franquias na carteira', value: num(lista.length) }),
+    statCard({ label: 'Em operação', value: num(lista.filter((f) => f.fase === 'operacao').length), tom: 'accent' }),
+    statCard({ label: 'Com acesso pendente', value: num(lista.filter((f) => contar(f, 'pendente') > 0).length), tom: 'attention' }),
+    statCard({ label: 'Com campanha agora', value: num(lista.filter((f) => campanhaAtual(f)).length) }),
+    statCard({
+      label: 'Mensagens esperando resposta', value: num(esperando),
+      tom: maisAntiga >= 24 ? 'danger' : esperando ? 'attention' : '',
+      delta: esperando ? { texto: `mais antiga: ${num(maisAntiga)}h`, tom: maisAntiga >= 24 ? 'is-down' : '' } : null
+    })
+  ].join('');
+  const fontes = [];
+  fontes.push(`Formulário lido em ${quandoLido(d.fontes.formulario.lido_em)}`);
+  fontes.push(d.fontes.n8n.configurado ? `n8n lido em ${quandoLido(d.fontes.n8n.lido_em)}` : 'n8n não configurado no servidor (N8N_BASE_URL e N8N_API_KEY)');
+  fontes.push(`atendimento dos últimos ${d.dias_atendimento} dias`);
+  $('#fq-fontes').textContent = `${fontes.join(' · ')}.`;
+
+  const avisos = [];
+  if (!d.tabelas_prontas) avisos.push('Falta aplicar a migration 20261203000001_ficha_franquia.sql no Supabase: sem ela não dá para marcar acessos nem cadastrar campanhas.');
+  const fora = d.fora_da_esteira;
+  $('#fq-notice').hidden = !avisos.length && !fora.length;
+  $('#fq-notice').innerHTML = avisos.map((a) => `<div class="sb-notice" role="status">${esc(a)}</div>`).join('') +
+    (fora.length ? `<details class="sb-notice"><summary>${fora.length} unidade(s) do n8n ou do formulário ainda não estão na esteira do CRM</summary><p>${esc(fora.join(', '))}.</p><p>Cadastre em Onboarding (Nova franquia ou Importar do WhatsApp) para elas aparecerem aqui.</p></details>` : '');
+
+  $('#fq-filtros').innerHTML = FQ_FILTROS.map(([id, texto, fn]) =>
+    `<button type="button" class="fq-filtro" data-fq-filtro="${id}" aria-pressed="${fq.filtro === id}">${esc(texto)}<span class="n">${lista.filter(fn).length}</span></button>`).join('');
+  desenharCarteira();
+  const daUrl = Number((location.hash.match(/^#franquia-(\d+)$/) ?? [])[1]);
+  const alvo = lista.find((f) => f.id === (fq.sel ?? daUrl)) ?? lista.find((f) => pendentesAbertas(f)) ?? lista[0];
+  if (alvo) abrirFicha(alvo.id, { rolar: false });
+  else $('#fq-ficha').innerHTML = '<p class="fq-vazio">Nenhuma franquia na esteira ainda.</p>';
+}
+
+function desenharCarteira() {
+  const d = fq.dados;
+  const fn = FQ_FILTROS.find((f) => f[0] === fq.filtro)[2];
+  const termo = fq.busca.toLowerCase();
+  const vis = d.franquias.filter((f) => fn(f) && (!termo || f.nome.toLowerCase().includes(termo) || (f.sigla ?? '').toLowerCase().includes(termo)));
+  const cab = `<thead>
+    <tr><th></th><th class="g" colspan="${d.acessos.length}">Acessos</th><th class="g sep" colspan="${d.agentes.length}">Agentes no n8n</th><th class="g sep">Campanha</th><th class="g sep hidem">Grupo · ${d.dias_atendimento} dias</th></tr>
+    <tr><th>Franquia</th>${d.acessos.map((a) => `<th class="k" title="${esc(a.label)}">${esc(a.curto)}</th>`).join('')}
+      ${d.agentes.map((a, i) => `<th class="k${i ? '' : ' sep'}" title="${esc(a.label)}">${esc(a.label.slice(0, 3))}</th>`).join('')}
+      <th class="sep">agora</th><th class="sep hidem">msgs · IA · esperando</th></tr></thead>`;
+  const linhas = vis.map((f) => {
+    const atual = campanhaAtual(f);
+    const at = f.atendimento;
+    const pend = pendentesAbertas(f);
+    return `<tr data-fq="${f.id}" aria-selected="${fq.sel === f.id}">
+      <td class="u">${esc(f.nome)}${f.sigla ? `<span class="fq-sigla">${esc(f.sigla)}</span>` : ''}</td>
+      ${f.acessos.map((a, i) => `<td class="k"><i class="fq-c fq-c--${classeAcesso(a)}" title="${esc(d.acessos[i].label)}: ${esc(ACESSO_TEXTO[a.status])}"></i></td>`).join('')}
+      ${d.agentes.map((a, i) => `<td class="k${i ? '' : ' sep'}"><i class="fq-c ${f.agentes?.[a.key] ? 'fq-c--feito' : ''}" title="${esc(a.label)}: ${f.agentes ? (f.agentes[a.key] ? 'ligado' : 'desligado') : 'sem fluxo no n8n'}"></i></td>`).join('')}
+      <td class="sep">${atual ? `<span class="fq-camp">${esc(atual.nome)}</span>` : '<span class="fq-camp fq-camp--off">nenhuma</span>'}</td>
+      <td class="sep hidem"><span class="fq-num">${at ? `${at.total} · ${at.total ? Math.round(at.ia / at.total * 100) : 0}%` : f.tem_grupo ? '0' : 'sem grupo'}</span>${pend ? ` <span class="fq-num ${at.maior_espera_horas >= 24 ? 'fq-num--alerta' : ''}">· ${pend} (${num(at.maior_espera_horas)}h)</span>` : ''}</td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="${d.acessos.length + d.agentes.length + 3}" class="fq-vazio">Nenhuma franquia com esse filtro.</td></tr>`;
+  $('#fq-tabela').innerHTML = `${cab}<tbody>${linhas}</tbody>`;
+}
+
+const DIA_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+
+function abrirFicha(id, { rolar = true } = {}) {
+  const d = fq.dados;
+  const f = d.franquias.find((x) => x.id === id);
+  if (!f) return;
+  fq.sel = id;
+  try { history.replaceState(null, '', `#franquia-${id}`); } catch { /* sem history */ }
+  $$('#fq-tabela tbody tr').forEach((tr) => tr.setAttribute('aria-selected', String(Number(tr.dataset.fq) === id)));
+  const fase = FASE[f.fase] ?? FASE.pausado;
+  const feitos = contar(f, 'feito');
+  const provaveis = contar(f, 'provavel');
+
+  const acessos = f.acessos.map((a, i) => {
+    const def = d.acessos[i];
+    const lado = a.status === 'feito' ? dma(a.data) || 'feito'
+      : a.parcial ? `só 1 número${a.data ? ` · ${dma(a.data)}` : ''}`
+      : a.bloqueado ? 'travado' : ACESSO_TEXTO[a.status];
+    const fonte = a.fonte ? `${FONTE_TEXTO[a.fonte]}${a.fonte === 'cs' && a.por ? ` por ${a.por}` : ''}${a.nota ? ` · ${a.nota}` : ''}` : 'nenhuma fonte confirmou ainda';
+    return `<button type="button" class="linha" data-fq-acesso="${def.key}" title="Clique para marcar à mão">
+      <i class="fq-c fq-c--${classeAcesso(a)}"></i>
+      <span>${esc(def.label)}<span class="fonte">${esc(fonte)}</span></span>
+      <span class="d">${esc(lado)}</span></button>`;
+  }).join('');
+
+  const agentes = f.agentes
+    ? d.agentes.map((a) => `<span class="fq-agente ${f.agentes[a.key] ? '' : 'fq-agente--off'}">${esc(a.label)}</span>`).join('')
+    : '<p class="fq-vazio">Nenhum fluxo desta unidade no n8n de produção.</p>';
+
+  const ordem = { atual: 0, futura: 1, passada: 2 };
+  const camps = [...f.campanhas].sort((a, b) => ordem[a.momento] - ordem[b.momento] || String(b.inicio ?? b.criada ?? '').localeCompare(String(a.inicio ?? a.criada ?? '')));
+  const textoCamp = (c) => {
+    if (c.fonte === 'n8n') return `${c.ligada ? 'fluxo ligado no n8n' : 'fluxo desligado no n8n'} · criado em ${dma(c.criada)}, mudou em ${dma(c.atualizada)}`;
+    const periodo = c.inicio && c.fim ? `${dma(c.inicio)} a ${dma(c.fim)}` : c.inicio ? `a partir de ${dma(c.inicio)}` : c.fim ? `até ${dma(c.fim)}` : 'sem data';
+    return `${periodo}${c.notas ? ` · ${c.notas}` : ''}`;
+  };
+  const camp = camps.map((c) => `<li class="${c.momento}"><i class="dot"></i>
+      <span><b>${esc(c.nome)}</b><small>${esc(textoCamp(c))}</small></span>
+      <span class="acoes">${c.fonte === 'crm' ? `<button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-fq-camp-editar="${c.id}">Editar</button><button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-fq-camp-apagar="${c.id}">Apagar</button>` : `<span class="sb-badge sb-badge--plain">${c.momento === 'atual' ? 'agora' : 'passada'}</span>`}</span></li>`).join('');
+  const semFutura = !f.campanhas.some((c) => c.momento === 'futura')
+    ? '<li class="futura"><i class="dot"></i><span><b>Próxima campanha</b><small>nenhuma planejada ainda</small></span><span></span></li>' : '';
+
+  const at = f.atendimento;
+  let atendimento;
+  if (!f.tem_grupo) atendimento = '<p class="fq-vazio">Esta franquia não tem grupo de WhatsApp ligado no CRM.</p>';
+  else if (!at || (!at.total && !at.pendentes.length)) atendimento = `<p class="fq-vazio">Nenhuma mensagem do grupo registrada nos últimos ${d.dias_atendimento} dias. Os números aparecem aqui quando o agente estiver ligado.</p>`;
+  else {
+    const dias = [...Array(d.dias_atendimento)].map((_, i) => {
+      const dt = new Date(Date.now() - (d.dias_atendimento - 1 - i) * 8.64e7);
+      return { chave: dt.toISOString().slice(0, 10), rotulo: DIA_SEMANA[dt.getUTCDay()] };
+    });
+    const max = Math.max(1, ...dias.map((x) => { const v = at.dias[x.chave]; return v ? v.ia + v.time + v.abertas : 0; }));
+    atendimento = `
+      <div class="fq-at">
+        <div><b>${num(at.total)}</b><span>mensagens</span></div>
+        <div><b>${at.total ? Math.round(at.ia / at.total * 100) : 0}%</b><span>respondidas pela IA</span></div>
+        <div><b>${at.tempo_mediano_min === null ? '–' : `${num(at.tempo_mediano_min)} min`}</b><span>tempo mediano de resposta</span></div>
+      </div>
+      <div class="fq-barras">${dias.map((x) => {
+        const v = at.dias[x.chave] ?? { ia: 0, time: 0, abertas: 0 };
+        return `<div class="fq-barra" title="${x.rotulo}: ${v.ia} IA, ${v.time} time, ${v.abertas} sem resposta">
+          <i style="height:${v.ia / max * 100}%;background:var(--accent)"></i>
+          <i style="height:${v.time / max * 100}%;background:var(--honey)"></i>
+          <i style="height:${v.abertas / max * 100}%;background:var(--danger)"></i></div>`;
+      }).join('')}</div>
+      <div class="fq-dias">${dias.map((x) => `<span>${x.rotulo}</span>`).join('')}</div>
+      <p class="fq-sub"><i class="fq-c fq-c--feito"></i> IA &nbsp; <i class="fq-c" style="background:var(--honey);border-color:var(--honey)"></i> Guilherme / time &nbsp; <i class="fq-c" style="background:var(--danger);border-color:var(--danger)"></i> sem resposta · ${num(at.escaladas)} escaladas</p>
+      <div class="fq-pend">${at.pendentes.length ? at.pendentes.slice(0, 5).map((p) => `<div><span>${esc(p.texto)}</span><b style="color:${p.horas >= 24 ? 'var(--danger)' : 'var(--honey-text)'}">${num(p.horas)}h sem resposta</b></div>`).join('')
+        : '<div><span>Nenhuma mensagem esperando resposta</span><b style="color:var(--accent-text)">em dia</b></div>'}</div>`;
+  }
+
+  $('#fq-ficha').innerHTML = `
+    <div class="fq-cab"><h3>${esc(f.nome)}</h3>${f.sigla ? `<span class="fq-sigla">${esc(f.sigla)}</span>` : ''}<span class="sb-badge sb-badge--${fase.tom}">${esc(fase.texto)}</span></div>
+    <p class="fq-sub">${feitos} de ${f.acessos.length} acessos confirmados${provaveis ? `, ${provaveis} prováveis` : ''} · ${f.no_formulario ? 'preencheu o formulário' : 'não aparece no formulário'}${f.whatsapp_link ? ` · <a href="${esc(f.whatsapp_link)}" target="_blank" rel="noopener">abrir grupo</a>` : ''}</p>
+    <div class="fq-sec"><h4>Acessos</h4><div class="fq-acessos">${acessos}</div></div>
+    <div class="fq-sec"><h4>Agentes</h4><div class="fq-agentes">${agentes}</div></div>
+    <div class="fq-sec"><h4>Campanhas <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-fq-camp-nova="${f.id}">Planejar</button></h4><ul class="fq-tl">${camp}${semFutura}</ul></div>
+    <div class="fq-sec"><h4>Atendimento no grupo</h4>${atendimento}</div>`;
+  if (rolar && window.innerWidth < 1180) $('#fq-ficha').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function marcarAcessoDaFicha(item) {
+  const f = fq.dados.franquias.find((x) => x.id === fq.sel);
+  const def = fq.dados.acessos.find((a) => a.key === item);
+  const atual = f.acessos.find((a) => a.key === item);
+  const r = await openModal({
+    title: `${def.label} · ${f.nome}`,
+    fields: [
+      { name: 'status', label: 'Situação', type: 'select', value: atual.fonte === 'cs' ? atual.status : '', options: [
+        { value: '', label: 'Automático (formulário, esteira e n8n)' },
+        { value: 'feito', label: 'Feito' },
+        { value: 'pendente', label: 'Pendente' },
+        { value: 'nao_se_aplica', label: 'Não se aplica' }
+      ] },
+      { name: 'data', label: 'Quando foi feito', type: 'date', value: atual.status === 'feito' ? atual.data ?? '' : '' },
+      { name: 'nota', label: 'Observação', value: atual.fonte === 'cs' ? atual.nota ?? '' : '' }
+    ]
+  });
+  if (!r) return;
+  await apiCall(`/franquias/${f.id}/acessos/${item}`, { method: 'PUT', body: r });
+  toast(r.status ? 'Acesso marcado.' : 'Acesso volta a seguir as fontes automáticas.');
+  await renderFranquias();
+}
+
+function camposCampanha(c = {}, idsMarcados = []) {
+  const opcoes = fq.dados.franquias.map((f) => ({ value: String(f.id), label: f.nome }));
+  return [
+    { name: 'nome', label: 'Nome da campanha', value: c.nome ?? '', required: true },
+    { name: 'inicio', label: 'Começa em', type: 'date', value: c.inicio ?? '' },
+    { name: 'fim', label: 'Termina em', type: 'date', value: c.fim ?? '' },
+    { name: 'notas', label: 'O que é / público / oferta', type: 'textarea', value: c.notas ?? '' },
+    ...(c.id ? [] : [{ name: 'onboarding_ids', label: 'Para quais franquias', type: 'multi', value: idsMarcados, options: opcoes }])
+  ];
+}
+
+async function novaCampanha(idsMarcados = []) {
+  if (!fq.dados) await renderFranquias();
+  const r = await openModal({ title: 'Planejar campanha', fields: camposCampanha({}, idsMarcados), confirmLabel: 'Criar' });
+  if (!r) return;
+  const out = await apiCall('/franquias/campanhas', { method: 'POST', body: r });
+  toast(`Campanha criada para ${out.criadas.length} franquia(s).`);
+  await renderFranquias();
+}
+
+$('#fq-nova-campanha').addEventListener('click', () => novaCampanha(fq.sel ? [String(fq.sel)] : []).catch((err) => toast(err.message)));
+$('#fq-atualizar').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    const r = await apiCall('/franquias/atualizar', { method: 'POST' });
+    toast(r.n8n?.erro ? `n8n: ${r.n8n.erro}. O formulário está sendo relido (leva alguns minutos).` : 'n8n relido. O formulário está sendo relido (leva alguns minutos).');
+    await renderFranquias();
+  } catch (err) { toast(err.message); } finally { btn.disabled = false; }
+});
+$('#fq-busca').addEventListener('input', debounce((e) => { fq.busca = e.target.value.trim(); desenharCarteira(); }, 150));
+$('#fq-filtros').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fq-filtro]');
+  if (!b) return;
+  fq.filtro = b.dataset.fqFiltro;
+  $$('#fq-filtros [data-fq-filtro]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  desenharCarteira();
+});
+$('#fq-tabela').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr[data-fq]');
+  if (tr) abrirFicha(Number(tr.dataset.fq));
+});
+$('#fq-ficha').addEventListener('click', async (e) => {
+  try {
+    const acesso = e.target.closest('[data-fq-acesso]');
+    if (acesso) return await marcarAcessoDaFicha(acesso.dataset.fqAcesso);
+    const nova = e.target.closest('[data-fq-camp-nova]');
+    if (nova) return await novaCampanha([nova.dataset.fqCampNova]);
+    const editar = e.target.closest('[data-fq-camp-editar]');
+    if (editar) {
+      const f = fq.dados.franquias.find((x) => x.id === fq.sel);
+      const c = f.campanhas.find((x) => x.fonte === 'crm' && x.id === Number(editar.dataset.fqCampEditar));
+      const r = await openModal({ title: `Campanha · ${f.nome}`, fields: camposCampanha(c) });
+      if (!r) return;
+      await apiCall(`/franquias/campanhas/${c.id}`, { method: 'PATCH', body: r });
+      toast('Campanha atualizada.');
+      return await renderFranquias();
+    }
+    const apagar = e.target.closest('[data-fq-camp-apagar]');
+    if (apagar) {
+      const r = await openModal({ title: 'Apagar esta campanha?', fields: [], confirmLabel: 'Apagar' });
+      if (!r) return;
+      await apiCall(`/franquias/campanhas/${apagar.dataset.fqCampApagar}`, { method: 'DELETE' });
+      toast('Campanha apagada.');
+      return await renderFranquias();
+    }
+  } catch (err) { toast(err.message); }
+});
+
 /* ---------------------------------- setup --------------------------------- */
 
 const SECOES = {
   triagem: { titulo: 'Triagem', tag: 'Fila do agente' },
   onboarding: { titulo: 'Onboarding', tag: 'Esteira de implantação' },
+  franquias: { titulo: 'Franquias', tag: 'Carteira e ficha' },
   contatos: { titulo: 'Contatos', tag: 'Base de clientes' },
   painel: { titulo: 'Painel', tag: 'Visão macro' }
 };
@@ -1251,6 +1525,7 @@ async function refresh() {
   try {
     if (state.view === 'contatos') await renderContacts();
     else if (state.view === 'onboarding') { await renderOnboarding(); atualizarBotaoWhats(); }
+    else if (state.view === 'franquias') await renderFranquias();
     else await Promise.all([renderMessages(), renderKpis()]);
   } catch (err) {
     toast(err.message);

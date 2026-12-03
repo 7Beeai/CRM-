@@ -10,11 +10,17 @@
  *
  * O formulário guarda tudo numa planilha do Google, servida por um Apps Script.
  * As duas ações usadas aqui (listarFranquias e carregarProgresso) são as mesmas
- * que a página da franquia usa e não pedem token. Do progresso, o CRM só lê o
- * item do CTN; nada mais é guardado.
+ * que a página da franquia usa e não pedem token.
  *
- *   CRM_FORMULARIO_URL           endereço /exec do Apps Script do onboarding
- *   CRM_FORMULARIO_INTERVALO_MIN de quantos em quantos minutos conferir (padrão 30; 0 desliga)
+ * Para a ficha da franquia, o CRM também lê de tempos em tempos os itens de
+ * acesso de todas as unidades (contrato, BM, cartão Meta, CTN, números, lista de
+ * devedores, acessos à plataforma). Guarda só a data em que cada item foi
+ * confirmado. O formulário tem dados bancários e de sócios: nada disso é lido
+ * para fora da função nem guardado.
+ *
+ *   CRM_FORMULARIO_URL             endereço /exec do Apps Script do onboarding
+ *   CRM_FORMULARIO_INTERVALO_MIN   de quantos em quantos minutos conferir o CTN (padrão 30; 0 desliga)
+ *   CRM_FORMULARIO_ACESSOS_HORAS   de quantas em quantas horas reler os acessos (padrão 6; 0 desliga)
  */
 import { all, gravarAjuste, lerAjuste } from './db.js';
 import { setTask } from './onboarding.js';
@@ -25,6 +31,14 @@ const INTERVALO_MIN = Number(process.env.CRM_FORMULARIO_INTERVALO_MIN ?? 30);
 const ITEM_CTN = 'ctn_acesso_ok';
 const ATOR = 'formulário de onboarding';
 const AJUSTE = 'formulario_ultima_conferencia';
+const AJUSTE_ACESSOS = 'carteira_formulario';
+const ACESSOS_HORAS = Number(process.env.CRM_FORMULARIO_ACESSOS_HORAS ?? 6);
+
+// Itens de acesso do formulário que a ficha mostra. Qualquer outro campo é ignorado.
+export const ITENS_DE_ACESSO = [
+  'contrato_assinado', 'business_manager', 'meta_cartao_ok', 'ctn_acesso_ok',
+  'celular_1', 'celular_2', 'planilha_devedores', 'acessos_plataforma'
+];
 
 export const configurado = Boolean(URL);
 
@@ -152,10 +166,66 @@ export async function ultimaConferencia() {
   return lerAjuste(AJUSTE);
 }
 
-/** Confere na subida do servidor e depois a cada CRM_FORMULARIO_INTERVALO_MIN minutos. */
+/* ------------------------- acessos para a ficha ------------------------- */
+
+const diaIso = (valor) => {
+  const d = new Date(valor);
+  return Number.isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10);
+};
+
+/** Do progresso de uma unidade, só a data de cada item de acesso confirmado. */
+export function datasDosAcessos(progresso) {
+  const datas = {};
+  for (const item of ITENS_DE_ACESSO) {
+    const p = progresso?.[item];
+    if (p && String(p.valor ?? '').trim()) datas[item] = diaIso(p.data);
+  }
+  return datas;
+}
+
+let lendoAcessos = null;
+
+/** Lê os acessos de todas as unidades do formulário e guarda { lido_em, unidades: { nome: { item: data } } }. */
+export function lerAcessos() {
+  if (!configurado) return Promise.resolve(null);
+  if (lendoAcessos) return lendoAcessos;
+  lendoAcessos = (async () => {
+    const unidades = {};
+    const erros = [];
+    for (const unidade of await listarUnidades()) {
+      try {
+        unidades[unidade] = datasDosAcessos(await chamar('carregarProgresso', { franquia: unidade.replace(/^CDT\s+/i, '') }));
+      } catch (err) {
+        erros.push(`${unidade}: ${err.message}`);
+      }
+    }
+    const leitura = { lido_em: new Date().toISOString(), unidades };
+    await gravarAjuste(AJUSTE_ACESSOS, JSON.stringify(leitura));
+    if (erros.length) console.error('Formulário: falhas ao ler acessos', erros);
+    return leitura;
+  })();
+  return lendoAcessos.finally(() => { lendoAcessos = null; });
+}
+
+export async function ultimosAcessos() {
+  const texto = await lerAjuste(AJUSTE_ACESSOS);
+  try { return texto ? JSON.parse(texto) : null; } catch { return null; }
+}
+
+/**
+ * Confere o CTN na subida do servidor e depois a cada CRM_FORMULARIO_INTERVALO_MIN
+ * minutos; relê os acessos da ficha a cada CRM_FORMULARIO_ACESSOS_HORAS horas.
+ */
 export function agendar() {
-  if (!configurado || !(INTERVALO_MIN > 0)) return;
-  const rodar = () => conferir().catch((err) => console.error('Formulário: não consegui conferir:', err.message));
-  setTimeout(rodar, 15_000).unref?.();
-  setInterval(rodar, INTERVALO_MIN * 60_000).unref?.();
+  if (!configurado) return;
+  if (INTERVALO_MIN > 0) {
+    const rodar = () => conferir().catch((err) => console.error('Formulário: não consegui conferir:', err.message));
+    setTimeout(rodar, 15_000).unref?.();
+    setInterval(rodar, INTERVALO_MIN * 60_000).unref?.();
+  }
+  if (ACESSOS_HORAS > 0) {
+    const ler = () => lerAcessos().catch((err) => console.error('Formulário: não consegui ler os acessos:', err.message));
+    setTimeout(ler, 90_000).unref?.();
+    setInterval(ler, ACESSOS_HORAS * 3.6e6).unref?.();
+  }
 }

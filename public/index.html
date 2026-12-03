@@ -51,6 +51,7 @@
     <nav class="sb-nav__links" role="tablist" aria-label="Seções do CRM">
       <button class="sb-nav__link" role="tab" data-view="triagem" aria-current="page">Triagem</button>
       <button class="sb-nav__link" role="tab" data-view="onboarding">Onboarding</button>
+      <button class="sb-nav__link" role="tab" data-view="franquias">Franquias</button>
       <button class="sb-nav__link" role="tab" data-view="contatos">Contatos</button>
       <button class="sb-nav__link" role="tab" data-view="painel">Painel</button>
     </nav>
@@ -132,6 +133,34 @@
 
     <div id="onb-notice" hidden></div>
     <div class="board" id="onb-board"></div>
+  </section>
+
+  <!-- ------------------------------ FRANQUIAS ----------------------------- -->
+  <section id="view-franquias" class="view" hidden>
+    <div class="page-head">
+      <h2 class="sb-section sb-section--bar">Carteira de franquias</h2>
+      <button class="sb-btn" id="fq-atualizar" type="button" title="Relê os fluxos do n8n e os acessos do formulário de onboarding">Atualizar fontes</button>
+      <button class="sb-btn sb-btn--primary" id="fq-nova-campanha" type="button">Nova campanha</button>
+    </div>
+    <div class="sb-stats" id="fq-kpis"></div>
+    <p class="subtitle" id="fq-fontes"></p>
+    <div class="sb-toolbar">
+      <input type="search" id="fq-busca" class="sb-field sb-field--grow" placeholder="Buscar franquia ou sigla…" aria-label="Buscar franquias" />
+      <div class="fq-filtros" id="fq-filtros" role="group" aria-label="Filtrar franquias"></div>
+    </div>
+    <div id="fq-notice" hidden></div>
+    <div class="fq-main">
+      <div class="fq-mat">
+        <div class="fq-scroll"><table class="fq-tabela" id="fq-tabela"></table></div>
+        <div class="fq-legenda">
+          <span><i class="fq-c fq-c--feito"></i> feito</span>
+          <span><i class="fq-c fq-c--provavel"></i> provável: a unidade já opera com o agente de cobrança</span>
+          <span><i class="fq-c fq-c--pendente"></i> pendente</span>
+          <span><i class="fq-c"></i> desligado / não se aplica</span>
+        </div>
+      </div>
+      <aside class="fq-ficha" id="fq-ficha" aria-live="polite"></aside>
+    </div>
   </section>
 
   <!-- ------------------------------ CONTATOS ------------------------------ -->

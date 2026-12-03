@@ -39,6 +39,7 @@ Variáveis de ambiente:
 | `EVOLUTION_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_API_KEY` | lê o WhatsApp do CS pela Evolution API, ver [`docs/WHATSAPP.md`](docs/WHATSAPP.md) | vazio (usa QR code) |
 | `CRM_EVOLUTION_TIMEOUT_GRUPOS_S` | segundos de espera pela lista de grupos da Evolution (instância com muitos grupos passa de 100 s) | `90` |
 | `CRM_FORMULARIO_URL`, `CRM_FORMULARIO_INTERVALO_MIN` | confere no formulário de onboarding se a franquia já fez o CTN, ver [`docs/ONBOARDING.md`](docs/ONBOARDING.md) | o do onboard.7bee.ai, a cada 30 min |
+| `N8N_BASE_URL`, `N8N_API_KEY`, `CRM_N8N_INTERVALO_MIN`, `CRM_FORMULARIO_ACESSOS_HORAS` | fontes da carteira de franquias, ver [`docs/FRANQUIAS.md`](docs/FRANQUIAS.md) | sem n8n; formulário a cada 6 h |
 | `CRM_WHATSAPP_FILTRO` | só grupos com esse nome entram sozinhos na esteira, ex.: `CDT` | vazio (todos) |
 | `CRM_WHATSAPP_IGNORAR` | grupos que nunca viram franquia, ex.: `gest[aã]o` | vazio |
 
@@ -76,6 +77,12 @@ grupos do WhatsApp do CS ou sozinhas, quando um grupo novo aparece no WhatsApp
 conectado. A conexão usa a Evolution API, onde o número do Guilherme já está
 conectado, ou, sem ela, a leitura de um QR code dentro do próprio CRM. O passo a
 passo e os cuidados estão em [`docs/WHATSAPP.md`](docs/WHATSAPP.md).
+
+**Franquias** é a carteira: uma linha por franquia com os acessos (contrato,
+BM, cartão Meta, CTN, OpenAI, números, lista de devedores, plataforma), os
+agentes ligados no n8n, a campanha do momento e o atendimento no grupo. Clicar
+abre a ficha da franquia, onde o CS marca acessos à mão e planeja as próximas
+campanhas. Detalhes em [`docs/FRANQUIAS.md`](docs/FRANQUIAS.md).
 
 **Contatos** guarda quem é quem: empresa, canais, etapa no funil, responsável e
 observações. Marcar alguém como cliente ativo faz as mensagens dessa pessoa

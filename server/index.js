@@ -10,6 +10,8 @@ import * as pausas from './pausas.js';
 import { verificarBanco } from './db.js';
 import * as auth from './auth.js';
 import * as formulario from './formulario.js';
+import * as franquias from './franquias.js';
+import * as n8n from './n8n.js';
 
 // Com a Evolution configurada, a tela do WhatsApp lê da instância dela; sem ela, usa o QR code.
 const whats = evolution.configurado ? evolution : baileys;
@@ -154,6 +156,26 @@ const server = createServer(async (req, res) => {
     if (pathname === '/api/onboarding/formulario/conferir' && req.method === 'POST') {
       return send(res, 200, await formulario.conferir());
     }
+    // Carteira de franquias: ficha com acessos, agentes, campanhas e atendimento.
+    if (pathname.startsWith('/api/franquias')) {
+      if (pathname === '/api/franquias' && req.method === 'GET') return send(res, 200, await franquias.carteira(q));
+      if (pathname === '/api/franquias/atualizar' && req.method === 'POST') {
+        // O n8n responde em segundos; o formulário leva alguns minutos e segue em segundo plano.
+        formulario.lerAcessos().catch((err) => console.error('Formulário: não consegui ler os acessos:', err.message));
+        const leitura = await n8n.atualizar().catch((err) => ({ erro: err.message }));
+        return send(res, 200, { n8n: leitura?.erro ? { erro: leitura.erro } : { lido_em: leitura?.lido_em ?? null }, formulario: 'lendo' });
+      }
+      if (pathname === '/api/franquias/campanhas' && req.method === 'POST') return send(res, 201, await franquias.criarCampanha(await lerCorpo(req)));
+      const camp = pathname.match(/^\/api\/franquias\/campanhas\/(\d+)$/);
+      if (camp && req.method === 'PATCH') return send(res, 200, await franquias.editarCampanha(Number(camp[1]), await lerCorpo(req)));
+      if (camp && req.method === 'DELETE') return send(res, 200, await franquias.apagarCampanha(Number(camp[1]), { actor: req.usuario?.nome ?? CS_PADRAO }));
+      const acesso = pathname.match(/^\/api\/franquias\/(\d+)\/acessos\/([a-z_]+)$/);
+      if (acesso && req.method === 'PUT') {
+        const body = await lerCorpo(req);
+        return send(res, 200, await franquias.marcarAcesso(Number(acesso[1]), acesso[2], { ...body, actor: body.actor ?? CS_PADRAO }));
+      }
+      return send(res, 404, { error: 'Rota não encontrada.' });
+    }
     if (pathname === '/api/onboarding/stats' && req.method === 'GET') return send(res, 200, await onb.onboardingStats(q));
 
     if (pathname === '/api/onboarding') {
@@ -266,6 +288,7 @@ server.listen(PORT, () => {
   console.log(`CRM 7Bee rodando em http://localhost:${PORT}`);
   whats.retomarSessao();
   formulario.agendar();
+  n8n.agendar();
   onb.ajustarEtapasAntigas()
     .then((n) => { if (n) console.log(`Esteira: ${n} card(s) saíram da antiga coluna CTN para Teste do agente de vendas.`); })
     .catch((err) => console.error('Esteira: não consegui ajustar a coluna CTN antiga:', err.message));
