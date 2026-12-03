@@ -82,7 +82,13 @@ passo e os cuidados estão em [`docs/WHATSAPP.md`](docs/WHATSAPP.md).
 BM, cartão Meta, CTN, OpenAI, números, lista de devedores, plataforma), os
 agentes ligados no n8n, a campanha do momento e o atendimento no grupo. Clicar
 abre a ficha da franquia, onde o CS marca acessos à mão e planeja as próximas
-campanhas. Detalhes em [`docs/FRANQUIAS.md`](docs/FRANQUIAS.md).
+campanhas.
+
+**Campanhas** reúne as campanhas dos agentes de relacionamento, atuais e
+futuras: um catálogo editável de tipos (baixar o app, sorteio da casa, Black...),
+um quadro por situação (no ar, planejada, pausada, encerrada) e as campanhas que
+ainda só existem como fluxo no n8n, para trazer para o CRM. Detalhes em
+[`docs/FRANQUIAS.md`](docs/FRANQUIAS.md).
 
 **Contatos** guarda quem é quem: empresa, canais, etapa no funil, responsável e
 observações. Marcar alguém como cliente ativo faz as mensagens dessa pessoa

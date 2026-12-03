@@ -10,7 +10,7 @@ canceladas) é uma linha da carteira. Clicar numa linha abre a ficha.
 |---|---|---|
 | Acessos | marcação do CS na ficha, tarefas da esteira, formulário de onboarding, dedução pelo n8n | formulário a cada 6 h; o resto na hora |
 | Agentes | fluxos do n8n de produção (`CDT Cobrança/Relacionamento/Vendas - Unidade`, `DISPAROS MOTOR V2 - SIGLA`, `RESGATE IA 3H - SIGLA`) | a cada 60 min |
-| Campanhas | planejadas no CRM + fluxos `CAMPANHA X - SIGLA` e `DISPAROS CAMPANHA X - SIGLA` do n8n | na hora / a cada 60 min |
+| Campanhas | aba Campanhas do CRM + fluxos `CAMPANHA X - SIGLA` e `DISPAROS CAMPANHA X - SIGLA` que ainda não foram trazidos para o CRM | na hora / a cada 60 min |
 | Atendimento | mensagens do grupo que o agente registra no CRM (`thread_id` = id do grupo) | na hora |
 
 O botão **Atualizar fontes** relê o n8n na hora e o formulário em segundo plano
@@ -41,6 +41,26 @@ resposta, da mais antiga para a mais nova. Mais de 24 h sem resposta fica em
 vermelho. Só aparece depois que o agente estiver ligado e registrando as
 mensagens no CRM.
 
+## Campanhas
+
+A aba **Campanhas** é onde as campanhas dos agentes de relacionamento são
+cadastradas e editadas, as atuais e as futuras.
+
+- **Tipos de campanha**: um catálogo editável (Download do app, Sorteio da casa,
+  Black November, Desenrola, Data comemorativa...). Tipo arquivado some da
+  lista ao criar campanha, mas as campanhas antigas continuam com ele.
+- **Campanha**: tipo, nome, situação (planejada, no ar, pausada, encerrada),
+  datas, oferta/público/mensagem e as franquias onde roda. A mesma campanha
+  vale para várias franquias. O quadro separa as campanhas por situação, e a
+  situação muda direto no card.
+- **Detectadas no n8n**: campanhas que só existem como fluxo no n8n. "Trazer
+  para o CRM" cria a campanha com as franquias onde o fluxo está ligado (ou
+  encerrada, se está desligado em todas) e daí em diante ela é editada no CRM.
+  O CRM não liga nem desliga fluxos no n8n.
+
+Na ficha da franquia, **Planejar** abre o mesmo editor já com a franquia
+marcada, e **Editar** muda a campanha inteira (para todas as franquias dela).
+
 ## Configuração
 
 | Variável | Para quê | Padrão |
@@ -49,8 +69,9 @@ mensagens no CRM.
 | `CRM_N8N_INTERVALO_MIN` | minutos entre leituras do n8n | `60` (`0` desliga) |
 | `CRM_FORMULARIO_ACESSOS_HORAS` | horas entre leituras dos acessos no formulário | `6` (`0` desliga) |
 
-Aplique `supabase/migrations/20261203000001_ficha_franquia.sql` no Supabase.
-Sem ela, a carteira abre, mas não dá para marcar acessos nem planejar campanhas.
+Aplique no Supabase `supabase/migrations/20261203000001_ficha_franquia.sql`
+(marcação de acessos) e `20261203000002_campanhas.sql` (campanhas). Rodar de
+novo não estraga nada.
 
 Siglas novas de unidade entram no mapa `SIGLAS` de `server/n8n.js`. Unidades
 que existem no n8n ou no formulário mas não estão na esteira aparecem num aviso

@@ -280,6 +280,29 @@ a.sb-btn:hover { color: var(--ink); }
   .fq-c { width: 13px; height: 13px; }
 }
 
+/* --------------------------------- campanhas -------------------------------- */
+
+.cp-board { display: grid; gap: var(--space-3); grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 720px) { .cp-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1180px) { .cp-board { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cp-col { background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-3); display: grid; gap: var(--space-2); align-content: start; min-height: 120px; }
+.cp-col__cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; font: 600 14px/20px var(--font-display); padding: 2px 4px 6px; }
+.cp-col__cab .n { font: 500 12px/16px var(--font-mono); color: var(--ink-muted); }
+.cp-col--no_ar .cp-col__cab { color: var(--accent-text); }
+.cp-col--planejada .cp-col__cab { color: var(--honey-text); }
+.cp-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-3); display: grid; gap: 6px; min-width: 0; }
+.cp-card h4 { margin: 0; font: 600 15px/20px var(--font-sans); overflow-wrap: anywhere; }
+.cp-card .meta { font-size: 12px; color: var(--ink-muted); }
+.cp-card .desc { font-size: 13px; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0; }
+.cp-card .unid { font-size: 12px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.cp-card .acoes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 2px; }
+.cp-card .acoes select { height: 30px; font-size: 12px; padding: 0 8px; }
+.cp-vazio { font-size: 13px; color: var(--ink-subtle); padding: 8px 4px; margin: 0; }
+#cp-n8n-bloco:not([hidden]) { display: grid; gap: var(--space-4); margin-top: var(--space-4); }
+.cp-n8n { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.fq-atalhos { display: flex; gap: 6px; margin-bottom: 6px; }
+.fq-tl .pausada .dot { background: var(--surface-raised); border: 2px solid var(--ink-muted); }
+
 /* ---------------------------------- painel ---------------------------------- */
 
 .panel-grid {

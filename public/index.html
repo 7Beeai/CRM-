@@ -52,6 +52,7 @@
       <button class="sb-nav__link" role="tab" data-view="triagem" aria-current="page">Triagem</button>
       <button class="sb-nav__link" role="tab" data-view="onboarding">Onboarding</button>
       <button class="sb-nav__link" role="tab" data-view="franquias">Franquias</button>
+      <button class="sb-nav__link" role="tab" data-view="campanhas">Campanhas</button>
       <button class="sb-nav__link" role="tab" data-view="contatos">Contatos</button>
       <button class="sb-nav__link" role="tab" data-view="painel">Painel</button>
     </nav>
@@ -161,6 +162,32 @@
       </div>
       <aside class="fq-ficha" id="fq-ficha" aria-live="polite"></aside>
     </div>
+  </section>
+
+  <!-- ------------------------------ CAMPANHAS ----------------------------- -->
+  <section id="view-campanhas" class="view" hidden>
+    <div class="page-head">
+      <h2 class="sb-section sb-section--bar">Campanhas</h2>
+      <button class="sb-btn" id="cp-novo-tipo" type="button">Novo tipo</button>
+      <button class="sb-btn sb-btn--primary" id="cp-nova" type="button">Nova campanha</button>
+    </div>
+    <div class="sb-stats" id="cp-kpis"></div>
+    <div id="cp-notice" hidden></div>
+    <div class="sb-toolbar">
+      <input type="search" id="cp-busca" class="sb-field sb-field--grow" placeholder="Buscar campanha ou franquia…" aria-label="Buscar campanhas" />
+      <select id="cp-tipo" class="sb-field" aria-label="Tipo de campanha"><option value="">Todo tipo</option></select>
+    </div>
+    <div class="cp-board" id="cp-board"></div>
+
+    <div id="cp-n8n-bloco" hidden>
+      <h2 class="sb-section sb-section--honey">Detectadas no n8n</h2>
+      <p class="subtitle">Campanhas que existem como fluxo no n8n e ainda não estão no CRM. Traga para cá para editar.</p>
+      <div class="cp-n8n" id="cp-n8n"></div>
+    </div>
+
+    <h2 class="sb-section">Tipos de campanha</h2>
+    <p class="subtitle">O catálogo do que dá para fazer com os agentes de relacionamento. Edite à vontade.</p>
+    <div class="table-wrap"><table class="table" id="cp-tipos"></table></div>
   </section>
 
   <!-- ------------------------------ CONTATOS ------------------------------ -->

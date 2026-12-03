@@ -73,13 +73,14 @@ export function interpretar(fluxos) {
     } else if ((m = nome.match(/^CAMPANHA (\w+) - (\w+)$/i)) && SIGLAS[m[2]]) {
       const tipo = m[1].toUpperCase();
       da(SIGLAS[m[2]], m[2]).campanhas.push({
+        chave: tipo,
         nome: CAMPANHAS[tipo] ?? tipo.charAt(0) + tipo.slice(1).toLowerCase(),
         ligada: ligado, criada: dia(f.createdAt), atualizada: dia(f.updatedAt), fonte: 'n8n'
       });
     } else if ((m = nome.match(/^DISPAROS CAMPANHA (.+) - (\w+)$/i)) && SIGLAS[m[2]]) {
       const titulo = m[1].toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).replace(/\bDa\b/g, 'da');
       da(SIGLAS[m[2]], m[2]).campanhas.push({
-        nome: titulo, ligada: ligado, criada: dia(f.createdAt), atualizada: dia(f.updatedAt), fonte: 'n8n'
+        chave: m[1].toUpperCase().trim(), nome: titulo, ligada: ligado, criada: dia(f.createdAt), atualizada: dia(f.updatedAt), fonte: 'n8n'
       });
     }
   }
@@ -115,6 +116,9 @@ export function atualizar() {
   })();
   return rodando.finally(() => { rodando = null; });
 }
+
+/** Chave que liga uma campanha do n8n à campanha do CRM (leituras antigas não tinham o campo). */
+export const chaveDaCampanha = (c) => String(c.chave ?? Object.keys(CAMPANHAS).find((k) => CAMPANHAS[k] === c.nome) ?? c.nome ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
 
 /** Última leitura guardada: { lido_em, total_fluxos, unidades } ou null. */
 export async function ultimaLeitura() {

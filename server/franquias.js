@@ -4,7 +4,7 @@
  * Junta, por franquia da esteira, o que hoje está espalhado:
  *   acessos     marcação do CS > tarefa da esteira > formulário de onboarding > dedução pelo n8n
  *   agentes     fluxos ligados no n8n de produção (cobrança, relacionamento, vendas, motor, resgate)
- *   campanhas   planejadas no CRM + as que existem como fluxo no n8n
+ *   campanhas   cadastradas no CRM (campanhas.js) + as que só existem como fluxo no n8n
  *   atendimento mensagens do grupo registradas pelo agente nos últimos 7 dias
  *
  * Dedução ("provável"): se a unidade já tem o agente de cobrança ligado no n8n,
@@ -15,6 +15,7 @@
 import { all, one, run, log } from './db.js';
 import { acharUnidade, normalizar, ultimosAcessos } from './formulario.js';
 import * as n8n from './n8n.js';
+import { campanhasPorUnidade, chavesImportadas, tabelasProntas as campanhasProntas } from './campanhas.js';
 
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 
@@ -38,8 +39,8 @@ const ms = (s) => new Date(`${String(s).replace(' ', 'T')}Z`).getTime();
 let tabelasProntas = null;
 async function exigirTabelas() {
   if (tabelasProntas) return;
-  const r = await one(`SELECT to_regclass('crm.franquia_acessos') AS a, to_regclass('crm.franquia_campanhas') AS c`);
-  if (!r?.a || !r?.c) throw bad('Falta aplicar a migration 20261203000001_ficha_franquia.sql no Supabase.', 503);
+  const r = await one(`SELECT to_regclass('crm.franquia_acessos') AS a`);
+  if (!r?.a) throw bad('Falta aplicar a migration 20261203000001_ficha_franquia.sql no Supabase.', 503);
   tabelasProntas = true;
 }
 async function temTabelas() {
@@ -60,14 +61,6 @@ function resolverAcesso(item, { manual, tarefas, form, opera }) {
   }
   if (opera) return { status: 'provavel', data: null, fonte: 'n8n' };
   return { status: 'pendente', data: null, fonte: null, bloqueado: t?.status === 'bloqueado' };
-}
-
-/* ------------------------------- campanhas -------------------------------- */
-
-function momentoDaCampanha(c, dia = hoje()) {
-  if (c.inicio && c.inicio > dia) return 'futura';
-  if (c.fim && c.fim < dia) return 'passada';
-  return 'atual';
 }
 
 /* ------------------------------ atendimento ------------------------------- */
@@ -136,10 +129,11 @@ export async function carteira({ situacao = '' } = {}) {
     situacao ? [situacao] : []
   );
   const ids = rows.map((r) => r.id);
-  const [tarefas, manuais, campanhas, formulario, leituraN8n] = await Promise.all([
+  const [tarefas, manuais, campanhas, importadas, formulario, leituraN8n] = await Promise.all([
     ids.length ? all(`SELECT * FROM onboarding_tasks WHERE onboarding_id = ANY(?)`, [ids]) : [],
     prontas && ids.length ? all(`SELECT * FROM franquia_acessos WHERE onboarding_id = ANY(?)`, [ids]) : [],
-    prontas && ids.length ? all(`SELECT * FROM franquia_campanhas WHERE onboarding_id = ANY(?) ORDER BY inicio DESC NULLS LAST, id DESC`, [ids]) : [],
+    campanhasPorUnidade(ids),
+    chavesImportadas(),
     ultimosAcessos(),
     n8n.ultimaLeitura()
   ]);
@@ -150,7 +144,6 @@ export async function carteira({ situacao = '' } = {}) {
   const nomesN8n = Object.keys(leituraN8n?.unidades ?? {});
   const usadosForm = new Set();
   const usadosN8n = new Set();
-  const dia = hoje();
 
   const franquias = rows.map((o) => {
     const nomeForm = acharUnidade(o.franchise_name, nomesForm);
@@ -163,9 +156,9 @@ export async function carteira({ situacao = '' } = {}) {
     const manual = Object.fromEntries(manuais.filter((m) => m.onboarding_id === o.id).map((m) => [m.item, m]));
     const minhas = tarefas.filter((t) => t.onboarding_id === o.id);
     const acessos = ACESSOS.map((item) => ({ key: item.key, ...resolverAcesso(item, { manual, tarefas: minhas, form, opera }) }));
-    const planejadas = campanhas.filter((c) => c.onboarding_id === o.id)
-      .map((c) => ({ id: c.id, nome: c.nome, inicio: c.inicio, fim: c.fim, notas: c.notas, fonte: 'crm', momento: momentoDaCampanha(c, dia) }));
-    const doN8n = (n?.campanhas ?? []).map((c) => ({ ...c, momento: c.ligada ? 'atual' : 'passada' }));
+    // Do n8n, só as campanhas que ainda não foram trazidas para o CRM.
+    const doN8n = (n?.campanhas ?? []).filter((c) => !importadas.has(n8n.chaveDaCampanha(c)))
+      .map((c) => ({ ...c, momento: c.ligada ? 'atual' : 'passada' }));
     const at = o.whatsapp_group_id ? atendimento.get(o.whatsapp_group_id) : null;
     return {
       id: o.id,
@@ -179,7 +172,7 @@ export async function carteira({ situacao = '' } = {}) {
       no_n8n: Boolean(n),
       acessos,
       agentes: n ? Object.fromEntries(n8n.AGENTES.map((a) => [a.key, Boolean(n.agentes[a.key])])) : null,
-      campanhas: [...planejadas, ...doN8n],
+      campanhas: [...(campanhas.get(o.id) ?? []), ...doN8n],
       atendimento: at ?? null,
       tem_grupo: Boolean(o.whatsapp_group_id)
     };
@@ -202,6 +195,7 @@ export async function carteira({ situacao = '' } = {}) {
     agentes: n8n.AGENTES,
     dias_atendimento: DIAS_ATENDIMENTO,
     tabelas_prontas: prontas,
+    campanhas_prontas: await campanhasProntas(),
     fontes: {
       formulario: { lido_em: formulario?.lido_em ?? null, fora_do_crm: nomesForm.filter((n) => !usadosForm.has(n)) },
       n8n: { configurado: n8n.configurado, lido_em: leituraN8n?.lido_em ?? null, fora_do_crm: nomesN8n.filter((n) => !usadosN8n.has(n)) }
@@ -240,53 +234,4 @@ export async function marcarAcesso(id, item, { status, data, nota = '', actor = 
   const texto = { feito: 'feito', pendente: 'pendente', nao_se_aplica: 'não se aplica' }[status];
   await log('acesso_marcado', `${def.label}: ${texto}${nota ? ` (${nota})` : ''}`, { onboardingId: id, actor });
   return { ok: true, franquia: o.franchise_name };
-}
-
-function lerCampanha(input) {
-  const nome = String(input.nome ?? '').trim();
-  if (!nome) throw bad('Dê um nome para a campanha.');
-  const inicio = input.inicio ? dataValida(input.inicio) : null;
-  const fim = input.fim ? dataValida(input.fim) : null;
-  if (input.inicio && !inicio) throw bad('Data de início inválida.');
-  if (input.fim && !fim) throw bad('Data de fim inválida.');
-  if (inicio && fim && fim < inicio) throw bad('A campanha termina antes de começar.');
-  return { nome: nome.slice(0, 120), inicio, fim, notas: String(input.notas ?? '').slice(0, 1000) };
-}
-
-/** Cria a mesma campanha para uma ou mais franquias. */
-export async function criarCampanha(input = {}) {
-  await exigirTabelas();
-  const c = lerCampanha(input);
-  const ids = [...new Set((input.onboarding_ids ?? []).map(Number).filter(Boolean))];
-  if (!ids.length) throw bad('Escolha ao menos uma franquia.');
-  const existentes = await all(`SELECT id FROM onboardings WHERE id = ANY(?)`, [ids]);
-  if (existentes.length !== ids.length) throw bad('Alguma franquia escolhida não existe mais.');
-  const criadas = [];
-  for (const id of ids) {
-    const r = await run(`INSERT INTO franquia_campanhas (onboarding_id, nome, inicio, fim, notas, criado_por)
-      VALUES (?, ?, ?, ?, ?, ?) RETURNING id`, [id, c.nome, c.inicio, c.fim, c.notas, input.actor ?? 'sistema']);
-    await log('campanha_criada', c.nome, { onboardingId: id, actor: input.actor ?? 'sistema' });
-    criadas.push(r.id);
-  }
-  return { criadas };
-}
-
-export async function editarCampanha(id, input = {}) {
-  await exigirTabelas();
-  const atual = await one(`SELECT * FROM franquia_campanhas WHERE id = ?`, [id]);
-  if (!atual) throw bad('Campanha não encontrada.', 404);
-  const c = lerCampanha({ ...atual, ...input });
-  await run(`UPDATE franquia_campanhas SET nome = ?, inicio = ?, fim = ?, notas = ?, atualizado_em = now() WHERE id = ?`,
-    [c.nome, c.inicio, c.fim, c.notas, id]);
-  await log('campanha_editada', c.nome, { onboardingId: atual.onboarding_id, actor: input.actor ?? 'sistema' });
-  return { ok: true };
-}
-
-export async function apagarCampanha(id, { actor = 'sistema' } = {}) {
-  await exigirTabelas();
-  const atual = await one(`SELECT * FROM franquia_campanhas WHERE id = ?`, [id]);
-  if (!atual) throw bad('Campanha não encontrada.', 404);
-  await run(`DELETE FROM franquia_campanhas WHERE id = ?`, [id]);
-  await log('campanha_apagada', atual.nome, { onboardingId: atual.onboarding_id, actor });
-  return { ok: true };
 }
