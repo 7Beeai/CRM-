@@ -354,3 +354,6 @@ tarefa que está pendente no contexto e com `confianca_etapa` de pelo menos
 avança o card e manda no grupo a mensagem da próxima etapa (se o envio estiver
 ligado em "Mensagens da esteira"). Para desligar só essa parte no fluxo:
 `AVANCAR_ESTEIRA: false` na configuração do nó **Ler mensagem**.
+
+Em 04/12/2026 o fluxo "Agente CS — grupos CDT (7Bee)" do n8n de testes foi
+substituído por esta versão (24 nós), ainda desligado e sem credenciais.
