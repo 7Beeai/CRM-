@@ -1456,7 +1456,7 @@ function abrirFicha(id, { rolar = true } = {}) {
           <i style="height:${v.abertas / max * 100}%;background:var(--danger)"></i></div>`;
       }).join('')}</div>
       <div class="fq-dias">${dias.map((x) => `<span>${x.rotulo}</span>`).join('')}</div>
-      <p class="fq-sub"><i class="fq-c fq-c--feito"></i> IA &nbsp; <i class="fq-c" style="background:var(--honey);border-color:var(--honey)"></i> Guilherme / time &nbsp; <i class="fq-c" style="background:var(--danger);border-color:var(--danger)"></i> sem resposta · ${num(at.escaladas)} escaladas</p>
+      <p class="fq-sub"><i class="fq-c" style="background:var(--accent);border-color:var(--accent)"></i> IA &nbsp; <i class="fq-c" style="background:var(--honey);border-color:var(--honey)"></i> Guilherme / time &nbsp; <i class="fq-c" style="background:var(--danger);border-color:var(--danger)"></i> sem resposta · ${num(at.escaladas)} escaladas</p>
       <div class="fq-pend">${at.pendentes.length ? at.pendentes.slice(0, 5).map((p) => `<div><span>${esc(p.texto)}</span><b style="color:${p.horas >= 24 ? 'var(--danger)' : 'var(--honey-text)'}">${num(p.horas)}h sem resposta</b></div>`).join('')
         : '<div><span>Nenhuma mensagem esperando resposta</span><b style="color:var(--accent-text)">em dia</b></div>'}</div>`;
   }
